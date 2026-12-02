@@ -1248,6 +1248,13 @@ namespace InfoPanel
                         Color = profile.Color,
                         OpenGL = profile.OpenGL,
                         FontScale = profile.FontScale,
+                        WebViewEnabled = profile.WebViewEnabled,
+                        WebViewUrl = profile.WebViewUrl,
+                        WebViewInteractive = profile.WebViewInteractive,
+                        WebViewDisableCache = profile.WebViewDisableCache,
+                        WebViewAutoRefreshSeconds = profile.WebViewAutoRefreshSeconds,
+                        WebViewMaxFps = profile.WebViewMaxFps,
+                        WebViewDailyRefresh = profile.WebViewDailyRefresh,
                     };
 
                     var entry = archive.CreateEntry("Profile.xml");
