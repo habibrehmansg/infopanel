@@ -540,7 +540,7 @@ A panel can switch to a different profile automatically every few minutes:
 3. Set **Switch every** (1-60 minutes)
 4. Tick at least two profiles under **Profiles to rotate between**
 
-Profiles are shown in the order of your profile list, then the rotation starts over. Rotation only runs while the device is enabled. If you change the panel's profile by hand or with a hotkey, the new profile stays on screen for a full interval before the rotation moves on.
+Profiles are shown in the order of your profile list, then the rotation starts over. Rotation only runs while the device is enabled. If you change the panel's profile by hand or with a hotkey, the new profile stays on screen for a full interval before the rotation moves on. If the profile on screen is deleted, the panel moves to the next profile in the rotation straight away.
 
 ---
 

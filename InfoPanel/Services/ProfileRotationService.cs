@@ -36,6 +36,9 @@ namespace InfoPanel.Services
         // Keyed by device instance, so removed devices drop out on their own.
         private readonly ConditionalWeakTable<IProfileRotationDevice, RotationState> _states = new();
 
+        // Profile order seen on the previous tick, to place a profile that has since been deleted.
+        private List<Guid> _previousProfileOrder = [];
+
         private DispatcherTimer? _timer;
 
         private ProfileRotationService() { }
@@ -83,7 +86,8 @@ namespace InfoPanel.Services
             try
             {
                 var nowMs = Environment.TickCount64;
-                List<Profile>? profiles = null;
+                var profiles = ConfigModel.Instance.GetProfilesCopy();
+                var profileOrder = profiles.Select(p => p.Guid).ToList();
 
                 foreach (var device in GetDevices())
                 {
@@ -96,28 +100,27 @@ namespace InfoPanel.Services
 
                     if (!_states.TryGetValue(device, out var state))
                     {
-                        _states.Add(device, new RotationState { ShownProfile = device.ProfileGuid, ShownSinceMs = nowMs });
-                        continue;
+                        state = new RotationState { ShownProfile = device.ProfileGuid, ShownSinceMs = nowMs };
+                        _states.Add(device, state);
                     }
-
-                    if (device.ProfileGuid != state.ShownProfile)
+                    else if (device.ProfileGuid != state.ShownProfile)
                     {
                         // Switched by the user or a hotkey: give the new profile a full interval.
                         state.ShownProfile = device.ProfileGuid;
                         state.ShownSinceMs = nowMs;
-                        continue;
                     }
 
+                    // A deleted profile leaves the panel black, so move on now instead of waiting out the interval.
+                    var profileMissing = !profileOrder.Contains(device.ProfileGuid);
                     var intervalMs = (long)Math.Max(1, device.ProfileRotationIntervalMinutes) * 60_000;
-                    if (nowMs - state.ShownSinceMs < intervalMs)
+                    if (!profileMissing && nowMs - state.ShownSinceMs < intervalMs)
                     {
                         continue;
                     }
 
                     state.ShownSinceMs = nowMs;
 
-                    profiles ??= ConfigModel.Instance.GetProfilesCopy();
-                    var next = GetNextProfile(device, profiles);
+                    var next = GetNextProfile(device, profiles, _previousProfileOrder);
                     if (next == null)
                     {
                         continue;
@@ -126,9 +129,11 @@ namespace InfoPanel.Services
                     device.ProfileGuid = next.Guid;
                     state.ShownProfile = next.Guid;
 
-                    Logger.Information("Profile rotation: switched device {DeviceId} to profile {Profile}",
-                        device.DeviceId, next.Name);
+                    Logger.Information("Profile rotation: switched device {DeviceId} to profile {Profile}{Reason}",
+                        device.DeviceId, next.Name, profileMissing ? " (previous profile no longer exists)" : string.Empty);
                 }
+
+                _previousProfileOrder = profileOrder;
             }
             catch (Exception ex)
             {
@@ -137,10 +142,12 @@ namespace InfoPanel.Services
         }
 
         /// <summary>
-        /// The selected profile after the current one, in profile-list order, wrapping around.
-        /// Null when nothing else is selected.
+        /// The first selected profile after the current one, in profile-list order, wrapping around.
+        /// If the current profile was just deleted, its place in <paramref name="previousOrder"/> is used,
+        /// so the rotation carries on from where it was.
+        /// Null when no other profile is selected.
         /// </summary>
-        internal static Profile? GetNextProfile(IProfileRotationDevice device, IReadOnlyList<Profile> profiles)
+        internal static Profile? GetNextProfile(IProfileRotationDevice device, IReadOnlyList<Profile> profiles, IReadOnlyList<Guid> previousOrder)
         {
             var selected = device.ProfileRotationGuids;
             var candidates = profiles.Where(p => selected.Contains(p.Guid)).ToList();
@@ -149,11 +156,30 @@ namespace InfoPanel.Services
                 return null;
             }
 
-            // -1 when the current profile is not in the rotation, which starts it at the first one.
-            var currentIndex = candidates.FindIndex(p => p.Guid == device.ProfileGuid);
-            var next = candidates[(currentIndex + 1) % candidates.Count];
+            IReadOnlyList<Guid> order = profiles.Select(p => p.Guid).ToList();
+            var currentPosition = IndexOf(order, device.ProfileGuid);
+            if (currentPosition < 0)
+            {
+                order = previousOrder;
+                currentPosition = IndexOf(order, device.ProfileGuid);
+            }
+
+            // Falls back to the first selected profile when the current one can't be placed (e.g. right after startup).
+            var next = currentPosition < 0
+                ? candidates[0]
+                : candidates.FirstOrDefault(c => IndexOf(order, c.Guid) > currentPosition) ?? candidates[0];
 
             return next.Guid == device.ProfileGuid ? null : next;
+        }
+
+        private static int IndexOf(IReadOnlyList<Guid> order, Guid guid)
+        {
+            for (var i = 0; i < order.Count; i++)
+            {
+                if (order[i] == guid) return i;
+            }
+
+            return -1;
         }
 
         private static List<IProfileRotationDevice> GetDevices()
