@@ -1,0 +1,82 @@
+<UserControl
+    x:Class="InfoPanel.Views.Components.ProfileRotationSettings"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+
+    <!--  DataContext is the panel device (IProfileRotationDevice), inherited from the Advanced popup  -->
+    <StackPanel Margin="0,10,0,0">
+        <Border
+            Height="1"
+            Margin="0,0,0,10"
+            Background="{DynamicResource ControlElevationBorderBrush}" />
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock
+                VerticalAlignment="Center"
+                FontSize="12"
+                Foreground="{DynamicResource TextFillColorDisabledBrush}"
+                Text="Rotate profiles" />
+            <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding ProfileRotationEnabled}" />
+        </Grid>
+
+        <StackPanel Visibility="{Binding ProfileRotationEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+            <!--  Interval  -->
+            <StackPanel Margin="0,10,0,0">
+                <Slider
+                    IsSnapToTickEnabled="True"
+                    Minimum="1"
+                    Maximum="60"
+                    TickFrequency="1"
+                    Value="{Binding ProfileRotationIntervalMinutes}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        Margin="5,0,0,0"
+                        FontSize="12"
+                        Foreground="{DynamicResource TextFillColorDisabledBrush}"
+                        Text="Switch every" />
+                    <TextBlock
+                        Grid.Column="1"
+                        Margin="5,0,0,0"
+                        FontSize="12"
+                        Foreground="{DynamicResource TextFillColorDisabledBrush}"
+                        Text="{Binding ProfileRotationIntervalMinutes, StringFormat='{}{0} min'}" />
+                </Grid>
+            </StackPanel>
+
+            <!--  Profiles to rotate between  -->
+            <TextBlock
+                Margin="5,10,0,5"
+                FontSize="12"
+                Foreground="{DynamicResource TextFillColorDisabledBrush}"
+                Text="Profiles to rotate between" />
+            <ScrollViewer MaxHeight="160" VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="ProfileOptionsList">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox
+                                Margin="0,2,0,2"
+                                Content="{Binding Profile.Name}"
+                                IsChecked="{Binding IsSelected}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <TextBlock
+                x:Name="SelectionHint"
+                Margin="5,5,0,0"
+                FontSize="12"
+                Foreground="Orange"
+                Text="Select at least two profiles."
+                TextWrapping="Wrap" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

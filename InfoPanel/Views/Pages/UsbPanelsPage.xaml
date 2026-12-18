@@ -204,6 +204,8 @@
                                                                 Text="{Binding Brightness}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -506,6 +508,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -799,6 +803,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -1141,6 +1147,8 @@
                                                                 </ComboBox.ItemTemplate>
                                                             </ComboBox>
                                                         </Grid>
+                                                        <!--  Profile rotation  -->
+                                                        <components:ProfileRotationSettings />
                                                     </StackPanel>
                                                 </Border>
                                             </Popup>
@@ -1440,6 +1448,8 @@
                                                                     Text="{Binding JpegQuality}" />
                                                             </Grid>
                                                         </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -1733,6 +1743,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -2026,6 +2038,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -2301,6 +2315,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>

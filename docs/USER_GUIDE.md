@@ -529,6 +529,18 @@ Each device can have:
 - **Brightness** -- 0-100%
 - **Target FPS** -- 1-30 frames per second
 - **JPEG Quality** -- 50-100% (affects image quality vs. transfer speed)
+- **Rotate profiles** -- Cycle the panel through a set of profiles on a timer (see below)
+
+### Profile Rotation
+
+A panel can switch to a different profile automatically every few minutes:
+
+1. Click **Advanced** on the device
+2. Turn on **Rotate profiles**
+3. Set **Switch every** (1-60 minutes)
+4. Tick at least two profiles under **Profiles to rotate between**
+
+Profiles are shown in the order of your profile list, then the rotation starts over. Rotation only runs while the device is enabled. If you change the panel's profile by hand or with a hotkey, the new profile stays on screen for a full interval before the rotation moves on.
 
 ---
 

@@ -3,11 +3,12 @@ using InfoPanel.JonsboPanel;
 using InfoPanel.ViewModels;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.Windows.Threading;
 
 namespace InfoPanel.Models
 {
-    public partial class JonsboPanelDevice : ObservableObject
+    public partial class JonsboPanelDevice : ObservableObject, IProfileRotationDevice
     {
         private static readonly ILogger Logger = Log.ForContext<JonsboPanelDevice>();
 
@@ -32,6 +33,15 @@ namespace InfoPanel.Models
 
         [ObservableProperty]
         private Guid _profileGuid = Guid.Empty;
+
+        [ObservableProperty]
+        private bool _profileRotationEnabled = false;
+
+        [ObservableProperty]
+        private int _profileRotationIntervalMinutes = 5;
+
+        [ObservableProperty]
+        private List<Guid> _profileRotationGuids = [];
 
         // The DS916 panel is natively portrait (462x1920); default to 90° so a
         // landscape 1920x462 profile fills it out of the box.

@@ -3,11 +3,12 @@ using InfoPanel.LianLiPanel;
 using InfoPanel.ViewModels;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.Windows.Threading;
 
 namespace InfoPanel.Models
 {
-    public partial class LianLiPanelDevice : ObservableObject
+    public partial class LianLiPanelDevice : ObservableObject, IProfileRotationDevice
     {
         private static readonly ILogger Logger = Log.ForContext<LianLiPanelDevice>();
 
@@ -41,6 +42,15 @@ namespace InfoPanel.Models
 
         [ObservableProperty]
         private Guid _profileGuid = Guid.Empty;
+
+        [ObservableProperty]
+        private bool _profileRotationEnabled = false;
+
+        [ObservableProperty]
+        private int _profileRotationIntervalMinutes = 5;
+
+        [ObservableProperty]
+        private List<Guid> _profileRotationGuids = [];
 
         [ObservableProperty]
         private LCD_ROTATION _rotation = LCD_ROTATION.RotateNone;
