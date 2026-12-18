@@ -2,6 +2,7 @@ using InfoPanel.Models;
 using Serilog;
 using System;
 using System.Collections.Generic;
+using System.Collections.Specialized;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
@@ -41,6 +42,9 @@ namespace InfoPanel.Services
 
         private DispatcherTimer? _timer;
 
+        // Coalesces several removals in a row into one immediate check.
+        private volatile bool _checkPending;
+
         private ProfileRotationService() { }
 
         public void Start()
@@ -55,6 +59,8 @@ namespace InfoPanel.Services
                 };
                 _timer.Tick += OnTick;
                 _timer.Start();
+
+                ConfigModel.Instance.Profiles.CollectionChanged += Profiles_CollectionChanged;
             });
 
             Logger.Information("ProfileRotationService started");
@@ -68,6 +74,8 @@ namespace InfoPanel.Services
             {
                 Application.Current.Dispatcher.Invoke(() =>
                 {
+                    ConfigModel.Instance.Profiles.CollectionChanged -= Profiles_CollectionChanged;
+
                     _timer?.Stop();
                     if (_timer != null) _timer.Tick -= OnTick;
                     _timer = null;
@@ -81,7 +89,32 @@ namespace InfoPanel.Services
             Logger.Information("ProfileRotationService stopped");
         }
 
-        private void OnTick(object? sender, EventArgs e)
+        private void OnTick(object? sender, EventArgs e) => CheckDevices();
+
+        /// <summary>
+        /// A deleted profile leaves its panels black, so check right away instead of waiting for the next tick.
+        /// </summary>
+        private void Profiles_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+        {
+            if (e.Action is not (NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace) || _checkPending)
+            {
+                return;
+            }
+
+            // Deferred so it runs after the removal (made under the profiles lock) has finished,
+            // and on the UI thread even if the collection was changed elsewhere.
+            _checkPending = true;
+            Application.Current?.Dispatcher.BeginInvoke(() =>
+            {
+                _checkPending = false;
+                if (_timer != null)
+                {
+                    CheckDevices();
+                }
+            });
+        }
+
+        private void CheckDevices()
         {
             try
             {
