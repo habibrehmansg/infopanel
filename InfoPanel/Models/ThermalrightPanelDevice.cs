@@ -50,7 +50,7 @@ namespace InfoPanel.Models
         private bool _profileRotationEnabled = false;
 
         [ObservableProperty]
-        private int _profileRotationIntervalMinutes = 5;
+        private int _profileRotationIntervalSeconds = 300;
 
         [ObservableProperty]
         private List<Guid> _rotationProfileGuids = [];

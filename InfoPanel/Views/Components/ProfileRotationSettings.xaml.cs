@@ -10,7 +10,7 @@ using System.Windows.Controls;
 namespace InfoPanel.Views.Components
 {
     /// <summary>
-    /// Per-device "rotate profiles every N minutes" settings, shown in each USB panel's Advanced popup.
+    /// Per-device "rotate profiles every N seconds" settings, shown in each USB panel's Advanced popup.
     /// Its DataContext is the device, which must implement <see cref="IProfileRotationDevice"/>.
     /// </summary>
     public partial class ProfileRotationSettings : UserControl

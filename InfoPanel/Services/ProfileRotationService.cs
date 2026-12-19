@@ -12,7 +12,7 @@ using System.Windows.Threading;
 namespace InfoPanel.Services
 {
     /// <summary>
-    /// Switches each enabled USB panel to its next selected profile every N minutes,
+    /// Switches each enabled USB panel to its next selected profile every N seconds,
     /// for devices that have profile rotation turned on.
     /// Runs on the UI dispatcher, like <see cref="GlobalHotkeyService"/>, because
     /// <c>ProfileGuid</c> is bound to the USB panels page.
@@ -24,6 +24,9 @@ namespace InfoPanel.Services
         public static ProfileRotationService Instance { get; } = new();
 
         private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(1);
+
+        // Same lower bound as the settings box. Each switch saves settings.xml, so keep switches a few seconds apart.
+        private const int MinimumIntervalSeconds = 5;
 
         /// <summary>The countdown for the profile a device is showing.</summary>
         private sealed class DeviceRotationState
@@ -182,7 +185,7 @@ namespace InfoPanel.Services
                     }
                     else
                     {
-                        var rotationIntervalMs = (long)Math.Max(1, device.ProfileRotationIntervalMinutes) * 60_000;
+                        var rotationIntervalMs = (long)Math.Max(MinimumIntervalSeconds, device.ProfileRotationIntervalSeconds) * 1000;
                         var intervalElapsed = nowMs - rotationState.CurrentProfileSinceMs >= rotationIntervalMs;
                         if (!currentProfileDeleted && !intervalElapsed)
                         {

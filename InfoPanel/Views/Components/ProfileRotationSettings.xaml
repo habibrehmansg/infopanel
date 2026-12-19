@@ -3,9 +3,15 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:components="clr-namespace:InfoPanel.Views.Components"
-    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml">
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:models="clr-namespace:InfoPanel.Models"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    d:DataContext="{d:DesignInstance Type=models:IProfileRotationDevice}"
+    mc:Ignorable="d">
 
-    <!--  DataContext is the panel device (IProfileRotationDevice), inherited from the Advanced popup  -->
+    <!--  DataContext is the panel device (IProfileRotationDevice), inherited from the Advanced popup.
+          d:DataContext only tells the designer and IDE its type; it isn't used at runtime.  -->
     <StackPanel Margin="0,10,0,0">
         <Border
             Height="1"
@@ -28,29 +34,20 @@
         <StackPanel Visibility="{Binding ProfileRotationEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
             <!--  Interval  -->
             <StackPanel Margin="0,10,0,0">
-                <Slider
-                    IsSnapToTickEnabled="True"
-                    Minimum="1"
-                    Maximum="60"
-                    TickFrequency="1"
-                    Value="{Binding ProfileRotationIntervalMinutes}" />
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock
-                        Margin="5,0,0,0"
-                        FontSize="12"
-                        Foreground="{DynamicResource TextFillColorDisabledBrush}"
-                        Text="Switch every" />
-                    <TextBlock
-                        Grid.Column="1"
-                        Margin="5,0,0,0"
-                        FontSize="12"
-                        Foreground="{DynamicResource TextFillColorDisabledBrush}"
-                        Text="{Binding ProfileRotationIntervalMinutes, StringFormat='{}{0} min'}" />
-                </Grid>
+                <ui:NumberBox
+                    FontSize="14"
+                    LargeChange="60"
+                    MaxDecimalPlaces="0"
+                    Maximum="3600"
+                    Minimum="5"
+                    SmallChange="5"
+                    Text="{Binding ProfileRotationIntervalSeconds}"
+                    Value="{Binding ProfileRotationIntervalSeconds}" />
+                <TextBlock
+                    Margin="5,0,0,0"
+                    FontSize="12"
+                    Foreground="{DynamicResource TextFillColorDisabledBrush}"
+                    Text="Switch every (seconds, 5-3600)" />
             </StackPanel>
 
             <!--  Profiles to rotate between  -->

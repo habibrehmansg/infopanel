@@ -751,7 +751,7 @@ namespace InfoPanel
                                         Enabled = device.Enabled,
                                         ProfileGuid = device.ProfileGuid,
                                         ProfileRotationEnabled = device.ProfileRotationEnabled,
-                                        ProfileRotationIntervalMinutes = device.ProfileRotationIntervalMinutes,
+                                        ProfileRotationIntervalSeconds = device.ProfileRotationIntervalSeconds,
                                         RotationProfileGuids = device.RotationProfileGuids,
                                         Rotation = device.Rotation,
                                         Brightness = device.Brightness,

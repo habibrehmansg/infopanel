@@ -18,8 +18,8 @@ namespace InfoPanel.Models
 
         bool ProfileRotationEnabled { get; set; }
 
-        /// <summary>How long each profile stays on screen before switching to the next one.</summary>
-        int ProfileRotationIntervalMinutes { get; set; }
+        /// <summary>How many seconds each profile stays on screen before switching to the next one.</summary>
+        int ProfileRotationIntervalSeconds { get; set; }
 
         /// <summary>
         /// Profiles to rotate between. They are shown in the order of the profile list.
