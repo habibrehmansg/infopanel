@@ -42,7 +42,7 @@ namespace InfoPanel.Models
         private int _profileRotationIntervalMinutes = 5;
 
         [ObservableProperty]
-        private List<Guid> _profileRotationGuids = [];
+        private List<Guid> _rotationProfileGuids = [];
 
         [ObservableProperty]
         private LCD_ROTATION _rotation = LCD_ROTATION.RotateNone;

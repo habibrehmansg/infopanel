@@ -23,27 +23,28 @@ namespace InfoPanel.Services
 
         public static ProfileRotationService Instance { get; } = new();
 
-        private static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(1);
+        private static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(1);
 
-        private sealed class RotationState
+        /// <summary>The countdown for the profile a device is showing.</summary>
+        private sealed class DeviceRotationState
         {
             /// <summary>The profile the countdown is running for.</summary>
-            public Guid ShownProfile;
+            public Guid CurrentProfileGuid;
 
-            /// <summary><see cref="Environment.TickCount64"/> when that profile was first seen on the device.</summary>
-            public long ShownSinceMs;
+            /// <summary><see cref="Environment.TickCount64"/> when the device started showing that profile.</summary>
+            public long CurrentProfileSinceMs;
         }
 
         // Keyed by device instance, so removed devices drop out on their own.
-        private readonly ConditionalWeakTable<IProfileRotationDevice, RotationState> _states = new();
+        private readonly ConditionalWeakTable<IProfileRotationDevice, DeviceRotationState> _rotationStates = new();
 
-        // Profile order seen on the previous tick, to place a profile that has since been deleted.
-        private List<Guid> _previousProfileOrder = [];
+        // The profile list as it was at the last check, to find where a since-deleted profile used to be.
+        private List<Guid> _profileGuidsAtLastCheck = [];
 
         private DispatcherTimer? _timer;
 
-        // Coalesces several removals in a row into one immediate check.
-        private volatile bool _checkPending;
+        // Set while an immediate check is queued, so several removals in a row trigger only one.
+        private volatile bool _immediateCheckQueued;
 
         private ProfileRotationService() { }
 
@@ -55,9 +56,9 @@ namespace InfoPanel.Services
             {
                 _timer = new DispatcherTimer(DispatcherPriority.Background, Application.Current.Dispatcher)
                 {
-                    Interval = TickInterval
+                    Interval = CheckInterval
                 };
-                _timer.Tick += OnTick;
+                _timer.Tick += Timer_Tick;
                 _timer.Start();
 
                 ConfigModel.Instance.Profiles.CollectionChanged += Profiles_CollectionChanged;
@@ -77,7 +78,7 @@ namespace InfoPanel.Services
                     ConfigModel.Instance.Profiles.CollectionChanged -= Profiles_CollectionChanged;
 
                     _timer?.Stop();
-                    if (_timer != null) _timer.Tick -= OnTick;
+                    if (_timer != null) _timer.Tick -= Timer_Tick;
                     _timer = null;
                 });
             }
@@ -89,133 +90,138 @@ namespace InfoPanel.Services
             Logger.Information("ProfileRotationService stopped");
         }
 
-        private void OnTick(object? sender, EventArgs e) => CheckDevices();
+        private void Timer_Tick(object? sender, EventArgs e) => RotateDueDevices();
 
         /// <summary>
         /// A deleted profile leaves its panels black, so check right away instead of waiting for the next tick.
         /// </summary>
         private void Profiles_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
-            if (e.Action is not (NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace) || _checkPending)
+            if (e.Action is not (NotifyCollectionChangedAction.Remove or NotifyCollectionChangedAction.Replace) || _immediateCheckQueued)
             {
                 return;
             }
 
             // Deferred so it runs after the removal (made under the profiles lock) has finished,
             // and on the UI thread even if the collection was changed elsewhere.
-            _checkPending = true;
+            _immediateCheckQueued = true;
             Application.Current?.Dispatcher.BeginInvoke(() =>
             {
-                _checkPending = false;
+                _immediateCheckQueued = false;
                 if (_timer != null)
                 {
-                    CheckDevices();
+                    RotateDueDevices();
                 }
             });
         }
 
-        private void CheckDevices()
+        /// <summary>
+        /// Moves every device whose interval has run out, or whose profile was deleted, to its next profile.
+        /// </summary>
+        private void RotateDueDevices()
         {
             try
             {
                 var nowMs = Environment.TickCount64;
-                var profiles = ConfigModel.Instance.GetProfilesCopy();
-                var profileOrder = profiles.Select(p => p.Guid).ToList();
+                var existingProfiles = ConfigModel.Instance.GetProfilesCopy();
+                var existingProfileGuids = existingProfiles.Select(p => p.Guid).ToList();
 
-                foreach (var device in GetDevices())
+                foreach (var device in GetAllPanelDevices())
                 {
                     if (!device.Enabled || !device.ProfileRotationEnabled)
                     {
                         // Re-enabling starts a fresh countdown.
-                        _states.Remove(device);
+                        _rotationStates.Remove(device);
                         continue;
                     }
 
-                    if (!_states.TryGetValue(device, out var state))
+                    if (!_rotationStates.TryGetValue(device, out var rotationState))
                     {
-                        state = new RotationState { ShownProfile = device.ProfileGuid, ShownSinceMs = nowMs };
-                        _states.Add(device, state);
+                        rotationState = new DeviceRotationState { CurrentProfileGuid = device.ProfileGuid, CurrentProfileSinceMs = nowMs };
+                        _rotationStates.Add(device, rotationState);
                     }
-                    else if (device.ProfileGuid != state.ShownProfile)
+                    else if (device.ProfileGuid != rotationState.CurrentProfileGuid)
                     {
                         // Switched by the user or a hotkey: give the new profile a full interval.
-                        state.ShownProfile = device.ProfileGuid;
-                        state.ShownSinceMs = nowMs;
+                        rotationState.CurrentProfileGuid = device.ProfileGuid;
+                        rotationState.CurrentProfileSinceMs = nowMs;
                     }
 
                     // A deleted profile leaves the panel black, so move on now instead of waiting out the interval.
-                    var profileMissing = !profileOrder.Contains(device.ProfileGuid);
-                    var intervalMs = (long)Math.Max(1, device.ProfileRotationIntervalMinutes) * 60_000;
-                    if (!profileMissing && nowMs - state.ShownSinceMs < intervalMs)
+                    var currentProfileDeleted = !existingProfileGuids.Contains(device.ProfileGuid);
+                    var rotationIntervalMs = (long)Math.Max(1, device.ProfileRotationIntervalMinutes) * 60_000;
+                    var intervalElapsed = nowMs - rotationState.CurrentProfileSinceMs >= rotationIntervalMs;
+                    if (!currentProfileDeleted && !intervalElapsed)
                     {
                         continue;
                     }
 
-                    state.ShownSinceMs = nowMs;
+                    rotationState.CurrentProfileSinceMs = nowMs;
 
-                    var next = GetNextProfile(device, profiles, _previousProfileOrder);
-                    if (next == null)
+                    var nextProfile = GetNextProfile(device, existingProfiles, _profileGuidsAtLastCheck);
+                    if (nextProfile == null)
                     {
                         continue;
                     }
 
-                    device.ProfileGuid = next.Guid;
-                    state.ShownProfile = next.Guid;
+                    device.ProfileGuid = nextProfile.Guid;
+                    rotationState.CurrentProfileGuid = nextProfile.Guid;
 
                     Logger.Information("Profile rotation: switched device {DeviceId} to profile {Profile}{Reason}",
-                        device.DeviceId, next.Name, profileMissing ? " (previous profile no longer exists)" : string.Empty);
+                        device.DeviceId, nextProfile.Name, currentProfileDeleted ? " (previous profile no longer exists)" : string.Empty);
                 }
 
-                _previousProfileOrder = profileOrder;
+                _profileGuidsAtLastCheck = existingProfileGuids;
             }
             catch (Exception ex)
             {
-                Logger.Error(ex, "Profile rotation tick failed");
+                Logger.Error(ex, "Profile rotation check failed");
             }
         }
 
         /// <summary>
-        /// The first selected profile after the current one, in profile-list order, wrapping around.
-        /// If the current profile was just deleted, its place in <paramref name="previousOrder"/> is used,
+        /// The first profile in the device's rotation that comes after the current one in the profile list,
+        /// wrapping around to the start.
+        /// If the current profile was just deleted, its place in <paramref name="profileGuidsAtLastCheck"/> is used,
         /// so the rotation carries on from where it was.
-        /// Null when no other profile is selected.
+        /// Null when the rotation has no other profile to switch to.
         /// </summary>
-        internal static Profile? GetNextProfile(IProfileRotationDevice device, IReadOnlyList<Profile> profiles, IReadOnlyList<Guid> previousOrder)
+        internal static Profile? GetNextProfile(IProfileRotationDevice device, IReadOnlyList<Profile> existingProfiles, IReadOnlyList<Guid> profileGuidsAtLastCheck)
         {
-            var selected = device.ProfileRotationGuids;
-            var candidates = profiles.Where(p => selected.Contains(p.Guid)).ToList();
-            if (candidates.Count == 0)
+            var rotationGuids = device.RotationProfileGuids;
+            var rotationProfiles = existingProfiles.Where(p => rotationGuids.Contains(p.Guid)).ToList();
+            if (rotationProfiles.Count == 0)
             {
                 return null;
             }
 
-            IReadOnlyList<Guid> order = profiles.Select(p => p.Guid).ToList();
-            var currentPosition = IndexOf(order, device.ProfileGuid);
-            if (currentPosition < 0)
+            IReadOnlyList<Guid> profileList = existingProfiles.Select(p => p.Guid).ToList();
+            var currentIndex = IndexOf(profileList, device.ProfileGuid);
+            if (currentIndex < 0)
             {
-                order = previousOrder;
-                currentPosition = IndexOf(order, device.ProfileGuid);
+                profileList = profileGuidsAtLastCheck;
+                currentIndex = IndexOf(profileList, device.ProfileGuid);
             }
 
-            // Falls back to the first selected profile when the current one can't be placed (e.g. right after startup).
-            var next = currentPosition < 0
-                ? candidates[0]
-                : candidates.FirstOrDefault(c => IndexOf(order, c.Guid) > currentPosition) ?? candidates[0];
+            // Falls back to the first rotation profile when the current one can't be placed (e.g. right after startup).
+            var nextProfile = currentIndex < 0
+                ? rotationProfiles[0]
+                : rotationProfiles.FirstOrDefault(profile => IndexOf(profileList, profile.Guid) > currentIndex) ?? rotationProfiles[0];
 
-            return next.Guid == device.ProfileGuid ? null : next;
+            return nextProfile.Guid == device.ProfileGuid ? null : nextProfile;
         }
 
-        private static int IndexOf(IReadOnlyList<Guid> order, Guid guid)
+        private static int IndexOf(IReadOnlyList<Guid> guids, Guid guid)
         {
-            for (var i = 0; i < order.Count; i++)
+            for (var i = 0; i < guids.Count; i++)
             {
-                if (order[i] == guid) return i;
+                if (guids[i] == guid) return i;
             }
 
             return -1;
         }
 
-        private static List<IProfileRotationDevice> GetDevices()
+        private static List<IProfileRotationDevice> GetAllPanelDevices()
         {
             var settings = ConfigModel.Instance.Settings;
             return [

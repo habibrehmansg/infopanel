@@ -15,84 +15,90 @@ namespace InfoPanel.Views.Components
     /// </summary>
     public partial class ProfileRotationSettings : UserControl
     {
-        private readonly ObservableCollection<ProfileOption> _options = [];
-        private bool _isSubscribed;
+        // One checkbox per profile.
+        private readonly ObservableCollection<ProfileCheckBox> _profileCheckBoxes = [];
+        private bool _isListeningToProfiles;
 
         public ProfileRotationSettings()
         {
             InitializeComponent();
-            ProfileOptionsList.ItemsSource = _options;
+            ProfileCheckBoxList.ItemsSource = _profileCheckBoxes;
 
             Loaded += (_, _) =>
             {
-                if (!_isSubscribed)
+                if (!_isListeningToProfiles)
                 {
                     ConfigModel.Instance.Profiles.CollectionChanged += Profiles_CollectionChanged;
-                    _isSubscribed = true;
+                    _isListeningToProfiles = true;
                 }
-                RebuildOptions();
+                RebuildProfileCheckBoxes();
             };
             Unloaded += (_, _) =>
             {
-                if (_isSubscribed)
+                if (_isListeningToProfiles)
                 {
                     ConfigModel.Instance.Profiles.CollectionChanged -= Profiles_CollectionChanged;
-                    _isSubscribed = false;
+                    _isListeningToProfiles = false;
                 }
             };
-            DataContextChanged += (_, _) => RebuildOptions();
+            DataContextChanged += (_, _) => RebuildProfileCheckBoxes();
         }
 
         private IProfileRotationDevice? Device => DataContext as IProfileRotationDevice;
 
-        private void Profiles_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => RebuildOptions();
+        private void Profiles_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) => RebuildProfileCheckBoxes();
 
-        private void RebuildOptions()
+        private void RebuildProfileCheckBoxes()
         {
-            foreach (var option in _options)
+            foreach (var checkBox in _profileCheckBoxes)
             {
-                option.PropertyChanged -= Option_PropertyChanged;
+                checkBox.PropertyChanged -= ProfileCheckBox_PropertyChanged;
             }
-            _options.Clear();
+            _profileCheckBoxes.Clear();
 
             if (Device is { } device)
             {
                 foreach (var profile in ConfigModel.Instance.GetProfilesCopy())
                 {
-                    var option = new ProfileOption(profile) { IsSelected = device.ProfileRotationGuids.Contains(profile.Guid) };
-                    option.PropertyChanged += Option_PropertyChanged;
-                    _options.Add(option);
+                    var checkBox = new ProfileCheckBox(profile) { IsInRotation = device.RotationProfileGuids.Contains(profile.Guid) };
+                    checkBox.PropertyChanged += ProfileCheckBox_PropertyChanged;
+                    _profileCheckBoxes.Add(checkBox);
                 }
             }
 
-            UpdateHint();
+            UpdateSelectionHint();
         }
 
-        private void Option_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        private void ProfileCheckBox_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(ProfileOption.IsSelected) || Device is not { } device)
+            if (e.PropertyName != nameof(ProfileCheckBox.IsInRotation) || Device is not { } device)
             {
                 return;
             }
 
             // Assign a new list (not mutate) so the device raises PropertyChanged and settings are saved.
             // This also drops profiles that were deleted since they were selected.
-            device.ProfileRotationGuids = _options.Where(o => o.IsSelected).Select(o => o.Profile.Guid).ToList();
+            device.RotationProfileGuids = _profileCheckBoxes.Where(c => c.IsInRotation).Select(c => c.Profile.Guid).ToList();
 
-            UpdateHint();
+            UpdateSelectionHint();
         }
 
-        private void UpdateHint()
+        /// <summary>Shows "Select at least two profiles." until two or more are ticked.</summary>
+        private void UpdateSelectionHint()
         {
-            SelectionHint.Visibility = _options.Count(o => o.IsSelected) < 2 ? Visibility.Visible : Visibility.Collapsed;
+            SelectionHint.Visibility = _profileCheckBoxes.Count(c => c.IsInRotation) < 2 ? Visibility.Visible : Visibility.Collapsed;
         }
+    }
 
-        public partial class ProfileOption(Profile profile) : ObservableObject
-        {
-            public Profile Profile { get; } = profile;
+    /// <summary>
+    /// The data behind one profile's checkbox in <see cref="ProfileRotationSettings"/>.
+    /// Top-level (not nested) so the XAML item template can name it in its DataType.
+    /// </summary>
+    public partial class ProfileCheckBox(Profile profile) : ObservableObject
+    {
+        public Profile Profile { get; } = profile;
 
-            [ObservableProperty]
-            private bool _isSelected;
-        }
+        [ObservableProperty]
+        private bool _isInRotation;
     }
 }

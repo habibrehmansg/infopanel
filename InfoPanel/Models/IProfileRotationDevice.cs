@@ -25,6 +25,6 @@ namespace InfoPanel.Models
         /// Profiles to rotate between. They are shown in the order of the profile list.
         /// Replace the list (rather than mutating it) so the change is persisted.
         /// </summary>
-        List<Guid> ProfileRotationGuids { get; set; }
+        List<Guid> RotationProfileGuids { get; set; }
     }
 }

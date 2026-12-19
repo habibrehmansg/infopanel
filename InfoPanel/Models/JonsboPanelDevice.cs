@@ -41,7 +41,7 @@ namespace InfoPanel.Models
         private int _profileRotationIntervalMinutes = 5;
 
         [ObservableProperty]
-        private List<Guid> _profileRotationGuids = [];
+        private List<Guid> _rotationProfileGuids = [];
 
         // The DS916 panel is natively portrait (462x1920); default to 90° so a
         // landscape 1920x462 profile fills it out of the box.
