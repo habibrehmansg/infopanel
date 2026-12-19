@@ -185,8 +185,7 @@ namespace InfoPanel.Services
                     }
                     else
                     {
-                        var rotationIntervalMs = (long)Math.Max(MinimumIntervalSeconds, device.ProfileRotationIntervalSeconds) * 1000;
-                        var intervalElapsed = nowMs - rotationState.CurrentProfileSinceMs >= rotationIntervalMs;
+                        var intervalElapsed = nowMs - rotationState.CurrentProfileSinceMs >= GetIntervalMs(device);
                         if (!currentProfileDeleted && !intervalElapsed)
                         {
                             continue;
@@ -210,12 +209,49 @@ namespace InfoPanel.Services
                         device.DeviceId, nextProfile.Name, switchReason);
                 }
 
+                UpdateRotationStatuses(existingProfiles, nowMs);
+
                 _profileGuidsAtLastCheck = existingProfileGuids;
             }
             catch (Exception ex)
             {
                 Logger.Error(ex, "Profile rotation check failed");
             }
+        }
+
+        private static long GetIntervalMs(IProfileRotationDevice device) =>
+            (long)Math.Max(MinimumIntervalSeconds, device.ProfileRotationIntervalSeconds) * 1000;
+
+        /// <summary>Refreshes the countdown text on every device card.</summary>
+        private void UpdateRotationStatuses(IReadOnlyList<Profile> existingProfiles, long nowMs)
+        {
+            foreach (var device in GetAllPanelDevices())
+            {
+                device.RotationStatus.Text = GetRotationStatusText(device, existingProfiles, nowMs);
+            }
+        }
+
+        private string GetRotationStatusText(IProfileRotationDevice device, IReadOnlyList<Profile> existingProfiles, long nowMs)
+        {
+            if (!device.Enabled || !device.ProfileRotationEnabled)
+            {
+                return string.Empty;
+            }
+
+            if (!_rotationStates.TryGetValue(device, out var rotationState) || !rotationState.HasStarted)
+            {
+                return "Profile rotation: select at least two profiles";
+            }
+
+            var nextProfile = GetNextProfile(device, existingProfiles, _profileGuidsAtLastCheck);
+            if (nextProfile == null)
+            {
+                return "Profile rotation: no other profile to switch to";
+            }
+
+            var remainingMs = Math.Max(0, GetIntervalMs(device) - (nowMs - rotationState.CurrentProfileSinceMs));
+            var remaining = TimeSpan.FromSeconds(Math.Ceiling(remainingMs / 1000.0));
+            return $"Next profile: {nextProfile.Name} in {(int)remaining.TotalMinutes}:{remaining.Seconds:D2}";
         }
 
         /// <summary>

@@ -43,6 +43,8 @@ namespace InfoPanel.Models
         [ObservableProperty]
         private List<Guid> _rotationProfileGuids = [];
 
+        public ProfileRotationStatus RotationStatus { get; } = new();
+
         // The DS916 panel is natively portrait (462x1920); default to 90° so a
         // landscape 1920x462 profile fills it out of the box.
         [ObservableProperty]

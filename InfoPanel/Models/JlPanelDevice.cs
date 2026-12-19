@@ -44,6 +44,8 @@ namespace InfoPanel.Models
         [ObservableProperty]
         private List<Guid> _rotationProfileGuids = [];
 
+        public ProfileRotationStatus RotationStatus { get; } = new();
+
         [ObservableProperty]
         private LCD_ROTATION _rotation = LCD_ROTATION.RotateNone;
 

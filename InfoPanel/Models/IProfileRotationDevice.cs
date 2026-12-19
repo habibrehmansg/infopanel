@@ -26,5 +26,8 @@ namespace InfoPanel.Models
         /// Replace the list (rather than mutating it) so the change is persisted.
         /// </summary>
         List<Guid> RotationProfileGuids { get; set; }
+
+        /// <summary>Countdown text shown on the device card. Not saved.</summary>
+        ProfileRotationStatus RotationStatus { get; }
     }
 }

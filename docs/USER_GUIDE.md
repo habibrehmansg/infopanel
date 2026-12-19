@@ -542,6 +542,8 @@ A panel can switch to a different profile automatically on a timer:
 
 Profiles are shown in the order of your profile list, then the rotation starts over. Rotation only runs while the device is enabled, and starts once at least two profiles are ticked. If the panel is showing a profile that isn't ticked when rotation starts, it switches to the rotation right away. If you change the panel's profile by hand or with a hotkey, the new profile stays on screen for a full interval before the rotation moves on. If the profile on screen is deleted, the panel moves to the next profile in the rotation straight away.
 
+While rotation is on, the device card shows the next profile and a countdown, e.g. "Next profile: Gaming in 0:42".
+
 ---
 
 ## Plugins
