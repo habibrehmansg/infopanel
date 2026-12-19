@@ -33,6 +33,12 @@ namespace InfoPanel.Services
 
             /// <summary><see cref="Environment.TickCount64"/> when the device started showing that profile.</summary>
             public long CurrentProfileSinceMs;
+
+            /// <summary>
+            /// False until the rotation has at least two profiles to rotate between.
+            /// Reset when rotation is turned off, the device is disabled or InfoPanel restarts.
+            /// </summary>
+            public bool HasStarted;
         }
 
         // Keyed by device instance, so removed devices drop out on their own.
@@ -116,7 +122,8 @@ namespace InfoPanel.Services
         }
 
         /// <summary>
-        /// Moves every device whose interval has run out, or whose profile was deleted, to its next profile.
+        /// Moves every device whose interval has run out, whose profile was deleted, or whose rotation
+        /// just started while it shows a profile outside the rotation, to its next profile.
         /// </summary>
         private void RotateDueDevices()
         {
@@ -149,11 +156,40 @@ namespace InfoPanel.Services
 
                     // A deleted profile leaves the panel black, so move on now instead of waiting out the interval.
                     var currentProfileDeleted = !existingProfileGuids.Contains(device.ProfileGuid);
-                    var rotationIntervalMs = (long)Math.Max(1, device.ProfileRotationIntervalMinutes) * 60_000;
-                    var intervalElapsed = nowMs - rotationState.CurrentProfileSinceMs >= rotationIntervalMs;
-                    if (!currentProfileDeleted && !intervalElapsed)
+                    string switchReason;
+
+                    if (!rotationState.HasStarted)
                     {
-                        continue;
+                        // Wait until there is something to rotate between (the settings ask for two profiles).
+                        var rotationProfileCount = existingProfiles.Count(p => device.RotationProfileGuids.Contains(p.Guid));
+                        if (rotationProfileCount < 2)
+                        {
+                            continue;
+                        }
+
+                        rotationState.HasStarted = true;
+                        rotationState.CurrentProfileSinceMs = nowMs;
+
+                        // Showing a profile outside the rotation: switch to the rotation now
+                        // rather than keeping that profile up for a full interval.
+                        var currentProfileInRotation = !currentProfileDeleted && device.RotationProfileGuids.Contains(device.ProfileGuid);
+                        if (currentProfileInRotation)
+                        {
+                            continue;
+                        }
+
+                        switchReason = currentProfileDeleted ? "previous profile no longer exists" : "rotation started";
+                    }
+                    else
+                    {
+                        var rotationIntervalMs = (long)Math.Max(1, device.ProfileRotationIntervalMinutes) * 60_000;
+                        var intervalElapsed = nowMs - rotationState.CurrentProfileSinceMs >= rotationIntervalMs;
+                        if (!currentProfileDeleted && !intervalElapsed)
+                        {
+                            continue;
+                        }
+
+                        switchReason = currentProfileDeleted ? "previous profile no longer exists" : "interval elapsed";
                     }
 
                     rotationState.CurrentProfileSinceMs = nowMs;
@@ -167,8 +203,8 @@ namespace InfoPanel.Services
                     device.ProfileGuid = nextProfile.Guid;
                     rotationState.CurrentProfileGuid = nextProfile.Guid;
 
-                    Logger.Information("Profile rotation: switched device {DeviceId} to profile {Profile}{Reason}",
-                        device.DeviceId, nextProfile.Name, currentProfileDeleted ? " (previous profile no longer exists)" : string.Empty);
+                    Logger.Information("Profile rotation: switched device {DeviceId} to profile {Profile} ({Reason})",
+                        device.DeviceId, nextProfile.Name, switchReason);
                 }
 
                 _profileGuidsAtLastCheck = existingProfileGuids;
