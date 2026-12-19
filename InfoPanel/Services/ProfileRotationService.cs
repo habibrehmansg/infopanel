@@ -1,5 +1,6 @@
 using InfoPanel.Models;
 using Serilog;
+using Serilog.Events;
 using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
@@ -27,6 +28,7 @@ namespace InfoPanel.Services
 
         // Same lower bound as the settings box. Each switch saves settings.xml, so keep switches a few seconds apart.
         private const int MinimumIntervalSeconds = 5;
+        private const string IntervalElapsedReason = "interval elapsed";
 
         /// <summary>The countdown for the profile a device is showing.</summary>
         private sealed class DeviceRotationState
@@ -191,7 +193,7 @@ namespace InfoPanel.Services
                             continue;
                         }
 
-                        switchReason = currentProfileDeleted ? "previous profile no longer exists" : "interval elapsed";
+                        switchReason = currentProfileDeleted ? "previous profile no longer exists" : IntervalElapsedReason;
                     }
 
                     rotationState.CurrentProfileSinceMs = nowMs;
@@ -205,7 +207,9 @@ namespace InfoPanel.Services
                     device.ProfileGuid = nextProfile.Guid;
                     rotationState.CurrentProfileGuid = nextProfile.Guid;
 
-                    Logger.Information("Profile rotation: switched device {DeviceId} to profile {Profile} ({Reason})",
+                    // Timed switches happen every few seconds, so keep them out of the release log.
+                    var logLevel = switchReason == IntervalElapsedReason ? LogEventLevel.Debug : LogEventLevel.Information;
+                    Logger.Write(logLevel, "Profile rotation: switched device {DeviceId} to profile {Profile} ({Reason})",
                         device.DeviceId, nextProfile.Name, switchReason);
                 }
 
