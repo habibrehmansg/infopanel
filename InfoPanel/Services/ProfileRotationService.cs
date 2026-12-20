@@ -28,7 +28,19 @@ namespace InfoPanel.Services
 
         // Same lower bound as the settings box. Each switch saves settings.xml, so keep switches a few seconds apart.
         private const int MinimumIntervalSeconds = 5;
-        private const string IntervalElapsedReason = "interval elapsed";
+
+        /// <summary>Why the rotation moved a device to another profile. Logged with each switch.</summary>
+        private enum SwitchReason
+        {
+            /// <summary>Rotation just started while the device showed a profile outside the rotation.</summary>
+            RotationStarted,
+
+            /// <summary>The profile on screen was deleted.</summary>
+            ProfileDeleted,
+
+            /// <summary>The profile on screen has been up for the full interval.</summary>
+            IntervalElapsed,
+        }
 
         /// <summary>The countdown for the profile a device is showing.</summary>
         private sealed class DeviceRotationState
@@ -161,7 +173,7 @@ namespace InfoPanel.Services
 
                     // A deleted profile leaves the panel black, so move on now instead of waiting out the interval.
                     var currentProfileDeleted = !existingProfileGuids.Contains(device.ProfileGuid);
-                    string switchReason;
+                    SwitchReason switchReason;
 
                     if (!rotationState.HasStarted)
                     {
@@ -183,7 +195,7 @@ namespace InfoPanel.Services
                             continue;
                         }
 
-                        switchReason = currentProfileDeleted ? "previous profile no longer exists" : "rotation started";
+                        switchReason = currentProfileDeleted ? SwitchReason.ProfileDeleted : SwitchReason.RotationStarted;
                     }
                     else
                     {
@@ -193,7 +205,7 @@ namespace InfoPanel.Services
                             continue;
                         }
 
-                        switchReason = currentProfileDeleted ? "previous profile no longer exists" : IntervalElapsedReason;
+                        switchReason = currentProfileDeleted ? SwitchReason.ProfileDeleted : SwitchReason.IntervalElapsed;
                     }
 
                     rotationState.CurrentProfileSinceMs = nowMs;
@@ -208,7 +220,7 @@ namespace InfoPanel.Services
                     rotationState.CurrentProfileGuid = nextProfile.Guid;
 
                     // Timed switches happen every few seconds, so keep them out of the release log.
-                    var logLevel = switchReason == IntervalElapsedReason ? LogEventLevel.Debug : LogEventLevel.Information;
+                    var logLevel = switchReason == SwitchReason.IntervalElapsed ? LogEventLevel.Debug : LogEventLevel.Information;
                     Logger.Write(logLevel, "Profile rotation: switched device {DeviceId} to profile {Profile} ({Reason})",
                         device.DeviceId, nextProfile.Name, switchReason);
                 }
