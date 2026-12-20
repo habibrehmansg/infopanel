@@ -81,7 +81,7 @@
                 <!--  BeadaPanel Device List  -->
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding Source={x:Static local:ConfigModel.Instance}, Path=Settings.BeadaPanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:BeadaPanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -154,6 +154,13 @@
                                                     Foreground="Orange"
                                                     Text="Display is not running. Check your USB connection and try again."
                                                     Visibility="{Binding RuntimeProperties.IsRunning, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -204,6 +211,8 @@
                                                                 Text="{Binding Brightness}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -317,7 +326,7 @@
                 <!--  TuringPanel Device List  -->
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding ViewModel.RuntimeTuringPanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:TuringPanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -390,6 +399,13 @@
                                                     Foreground="Orange"
                                                     Text="Display is not running. Check your USB connection and try again."
                                                     Visibility="{Binding RuntimeProperties.IsRunning, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -506,6 +522,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -620,7 +638,7 @@
                 <!--  Lian Li Panel Device List  -->
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding ViewModel.RuntimeLianLiPanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:LianLiPanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -693,6 +711,13 @@
                                                     Foreground="Orange"
                                                     Text="Display is not running. Check your USB connection and try again."
                                                     Visibility="{Binding RuntimeProperties.IsRunning, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -799,6 +824,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -915,7 +942,7 @@
                 <!--  ThermalrightPanel Device List  -->
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding Source={x:Static local:ConfigModel.Instance}, Path=Settings.ThermalrightPanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:ThermalrightPanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -998,6 +1025,13 @@
                                                         Text="{Binding RuntimeProperties.ErrorMessage}"
                                                         Visibility="{Binding RuntimeProperties.ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}" />
                                                 </StackPanel>
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -1141,6 +1175,8 @@
                                                                 </ComboBox.ItemTemplate>
                                                             </ComboBox>
                                                         </Grid>
+                                                        <!--  Profile rotation  -->
+                                                        <components:ProfileRotationSettings />
                                                     </StackPanel>
                                                 </Border>
                                             </Popup>
@@ -1258,7 +1294,7 @@
                 <!--  ThermaltakePanel Device List  -->
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding Source={x:Static local:ConfigModel.Instance}, Path=Settings.ThermaltakePanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:ThermaltakePanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -1338,6 +1374,13 @@
                                                         Text="{Binding RuntimeProperties.ErrorMessage}"
                                                         Visibility="{Binding RuntimeProperties.ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}" />
                                                 </StackPanel>
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -1440,6 +1483,8 @@
                                                                     Text="{Binding JpegQuality}" />
                                                             </Grid>
                                                         </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -1555,7 +1600,7 @@
                 <!--  JlPanel Device List  -->
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding Source={x:Static local:ConfigModel.Instance}, Path=Settings.JlPanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:JlPanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -1632,6 +1677,13 @@
                                                         Text="{Binding RuntimeProperties.ErrorMessage}"
                                                         Visibility="{Binding RuntimeProperties.ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}" />
                                                 </StackPanel>
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -1733,6 +1785,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -1848,7 +1902,7 @@
                 <!--  JonsboPanel Device List  -->
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding Source={x:Static local:ConfigModel.Instance}, Path=Settings.JonsboPanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:JonsboPanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -1925,6 +1979,13 @@
                                                         Text="{Binding RuntimeProperties.ErrorMessage}"
                                                         Visibility="{Binding RuntimeProperties.ErrorMessage, Converter={StaticResource StringToVisibilityConverter}}" />
                                                 </StackPanel>
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -2026,6 +2087,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>
@@ -2137,7 +2200,7 @@
 
                 <ItemsControl Margin="0,0,0,0" ItemsSource="{Binding Source={x:Static local:ConfigModel.Instance}, Path=Settings.VmaxPanelDevices}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate>
+                        <DataTemplate DataType="{x:Type models:VmaxPanelDevice}">
                             <ui:CardControl Margin="0,0,0,10">
                                 <ui:CardControl.Header>
                                     <Grid>
@@ -2199,6 +2262,13 @@
                                                     Foreground="Orange"
                                                     Text="{Binding RuntimeProperties.ErrorMessage}"
                                                     Visibility="{Binding RuntimeProperties.IsRunning, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                                <!--  Profile rotation countdown  -->
+                                                <TextBlock
+                                                    Margin="0,5,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                    Text="{Binding RotationStatus.Text}"
+                                                    Visibility="{Binding RotationStatus.IsVisible, Converter={StaticResource BooleanToVisibilityConverter}}" />
                                             </StackPanel>
                                         </StackPanel>
                                     </Grid>
@@ -2301,6 +2371,8 @@
                                                                 Text="{Binding JpegQuality}" />
                                                         </Grid>
                                                     </StackPanel>
+                                                    <!--  Profile rotation  -->
+                                                    <components:ProfileRotationSettings />
                                                 </StackPanel>
                                             </Border>
                                         </Popup>

@@ -3,11 +3,12 @@ using InfoPanel.ViewModels;
 using InfoPanel.VmaxPanel;
 using Serilog;
 using System;
+using System.Collections.Generic;
 using System.Windows.Threading;
 
 namespace InfoPanel.Models
 {
-    public partial class VmaxPanelDevice : ObservableObject
+    public partial class VmaxPanelDevice : ObservableObject, IProfileRotationDevice
     {
         private static readonly ILogger Logger = Log.ForContext<VmaxPanelDevice>();
 
@@ -32,6 +33,17 @@ namespace InfoPanel.Models
 
         [ObservableProperty]
         private Guid _profileGuid = Guid.Empty;
+
+        [ObservableProperty]
+        private bool _profileRotationEnabled = false;
+
+        [ObservableProperty]
+        private int _profileRotationIntervalSeconds = 300;
+
+        [ObservableProperty]
+        private List<Guid> _rotationProfileGuids = [];
+
+        public ProfileRotationStatus RotationStatus { get; } = new();
 
         [ObservableProperty]
         private LCD_ROTATION _rotation = LCD_ROTATION.RotateNone;
