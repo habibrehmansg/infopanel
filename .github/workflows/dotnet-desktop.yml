@@ -12,6 +12,11 @@ on:
   pull_request:
     branches: '**'
   workflow_dispatch:  # Allow manual triggering
+    inputs:
+      sign:
+        description: 'Sign the build through Bamboo (bamboodeploy.com)'
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -43,11 +48,97 @@ jobs:
         dotnet restore --force-evaluate
         dotnet publish InfoPanel/InfoPanel.csproj -c Release -r win-x64 --self-contained -p:PublishProfile=FolderProfile -p:Platform=x64
 
+    # Signing through Bamboo (bamboodeploy.com, issue 184): InfoPanel's own files before
+    # the installer is built, then the installer. Tag pushes sign; manual runs
+    # sign only with "sign" ticked; pull requests and branch pushes never do.
+    - name: Decide signing
+      id: signing
+      shell: bash
+      env:
+        BAMBOO_API_KEY: ${{ secrets.BAMBOO_API_KEY }}
+        EVENT: ${{ github.event_name }}
+        REF: ${{ github.ref }}
+        SIGN: ${{ inputs.sign }}
+        REPO: ${{ github.repository }}
+      run: |
+        if [ "$EVENT" = "push" ] && [[ "$REF" == refs/tags/* ]]; then
+          WANTED=yes; WHY="tag push"
+        elif [ "$EVENT" = "workflow_dispatch" ] && [ "$SIGN" = "true" ]; then
+          WANTED=yes; WHY="manual run with sign ticked"
+        elif [ "$EVENT" = "workflow_dispatch" ]; then
+          WANTED=no; WHY="manual run without sign"
+        elif [ "$EVENT" = "pull_request" ]; then
+          WANTED=no; WHY="pull request"
+        else
+          WANTED=no; WHY="$EVENT to a branch"
+        fi
+        if [ "$WANTED" = "no" ]; then
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          echo "Signing: off ($WHY)"
+        elif [ -n "$BAMBOO_API_KEY" ]; then
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+          echo "Signing: on ($WHY)"
+        elif [ "$REPO" = "habibrehmansg/infopanel" ]; then
+          echo "::error::Signing: wanted ($WHY), but the BAMBOO_API_KEY secret is not set"
+          exit 1
+        else
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          echo "::warning::Signing: skipped ($WHY in a fork without the BAMBOO_API_KEY secret)"
+        fi
+
+    - name: Record InfoPanel's files
+      id: record-own
+      if: steps.signing.outputs.enabled == 'true'
+      shell: powershell
+      run: |
+        & "$env:GITHUB_WORKSPACE\scripts\check-signatures.ps1" -Mode RecordOwn -Root InfoPanel\bin\publish\win-x64 -Record "$env:RUNNER_TEMP\sign-own.json"
+
+    - name: Sign InfoPanel's files
+      if: steps.signing.outputs.enabled == 'true'
+      uses: bamboodeploy/sign-action@f2739fd20cee366da2de64af1a3158f1401e365e # v2.1.0
+      with:
+        api-key: ${{ secrets.BAMBOO_API_KEY }}
+        files: ${{ steps.record-own.outputs.files }}
+        poll-timeout: '7200'
+        cli-version: d0dbafcaa907b6866fafec3cfb1a3c13ff5557d0
+
+    - name: Verify InfoPanel's files
+      if: steps.signing.outputs.enabled == 'true'
+      shell: powershell
+      run: |
+        & "$env:GITHUB_WORKSPACE\scripts\check-signatures.ps1" -Mode Verify -Record "$env:RUNNER_TEMP\sign-own.json"
+
     - name: Install and Compile Inno Setup Installer
       shell: powershell
       run: |
         cd ${{ github.workspace }}\InnoSetup
         iscc "setup.iss"      
+
+    - name: Record the installer
+      if: steps.signing.outputs.enabled == 'true'
+      shell: powershell
+      run: |
+        & "$env:GITHUB_WORKSPACE\scripts\check-signatures.ps1" -Mode RecordFile -File InnoSetup\Output\InfoPanelSetup.exe -Record "$env:RUNNER_TEMP\sign-installer.json"
+
+    - name: Sign the installer
+      if: steps.signing.outputs.enabled == 'true'
+      uses: bamboodeploy/sign-action@f2739fd20cee366da2de64af1a3158f1401e365e # v2.1.0
+      with:
+        api-key: ${{ secrets.BAMBOO_API_KEY }}
+        file: InnoSetup/Output/InfoPanelSetup.exe
+        poll-timeout: '7200'
+        cli-version: d0dbafcaa907b6866fafec3cfb1a3c13ff5557d0
+
+    - name: Verify the installer
+      if: steps.signing.outputs.enabled == 'true'
+      shell: powershell
+      run: |
+        & "$env:GITHUB_WORKSPACE\scripts\check-signatures.ps1" -Mode Verify -Record "$env:RUNNER_TEMP\sign-installer.json" -SameSignerAs "$env:RUNNER_TEMP\sign-own.json"
+
+    - name: List unsigned files
+      shell: powershell
+      run: |
+        & "$env:GITHUB_WORKSPACE\scripts\check-signatures.ps1" -Mode List -Root InfoPanel\bin\publish\win-x64 -File InnoSetup\Output\InfoPanelSetup.exe
 
     - name: Upload Artifact Setup
       uses: actions/upload-artifact@v4
