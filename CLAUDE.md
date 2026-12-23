@@ -170,7 +170,7 @@ GitHub Actions workflow: `.github/workflows/dotnet-desktop.yml`
 - **Triggers:** push to `main`/`master`, tags, pull requests, manual dispatch
 - **Runner:** `windows-2022`
 - **Steps:** checkout → setup .NET 8.0 → restore → publish (win-x64) → decide signing → record, sign and verify InfoPanel's own files → compile Inno Setup installer → record, sign and verify the installer → list unsigned files → upload artifact
-- **Signing:** through Bamboo (`bamboodeploy/sign-action`, issue 184), with `scripts/check-signatures.ps1` checking every file that comes back (same bytes, `Valid`, timestamped, one signer). It runs on tag pushes, and on manual runs with "sign" ticked; never on pull requests or branch pushes. A tag here without the `BAMBOO_API_KEY` secret fails; a fork skips with a warning.
+- **Signing:** through Bamboo (`bamboodeploy/sign-action`, issue 184), with `scripts/check-signatures.ps1` checking every file that comes back (same bytes, `Valid`, timestamped, one signer). It runs on tag pushes, and on manual runs with "sign" ticked; never on pull requests or branch pushes. A tag here without the `BAMBOO_API_KEY` secret fails; a fork skips with a warning. When signing is on, `actions/setup-node` first puts Node 26.15.1 (npm 11) on the path, because the image's npm 10 can't run the CLI from its pinned commit.
 - **ReadyToRun is off** (`FolderProfile.pubxml`), so the bundled Microsoft packages keep their signatures instead of being recompiled unsigned.
 - **Releases:** tagged pushes automatically upload the installer to GitHub Releases
 

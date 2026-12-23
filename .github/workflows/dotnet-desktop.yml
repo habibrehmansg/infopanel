@@ -93,6 +93,15 @@ jobs:
       run: |
         & "$env:GITHUB_WORKSPACE\scripts\check-signatures.ps1" -Mode RecordOwn -Root InfoPanel\bin\publish\win-x64 -Record "$env:RUNNER_TEMP\sign-own.json"
 
+    # The sign action runs Bamboo's CLI with npx from a pinned commit. The image's
+    # npm 10 can't run a package from a commit (GitFetcher requires an Arborist
+    # constructor); npm 11, bundled with this Node, can. Both sign steps use it.
+    - name: Setup Node.js for signing
+      if: steps.signing.outputs.enabled == 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26.15.1
+
     - name: Sign InfoPanel's files
       if: steps.signing.outputs.enabled == 'true'
       uses: bamboodeploy/sign-action@f2739fd20cee366da2de64af1a3158f1401e365e # v2.1.0
