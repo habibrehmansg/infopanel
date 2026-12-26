@@ -117,6 +117,18 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: node scripts/sign-release.cjs find-state --name sign-state-installer-${{ github.ref_type }}
 
+    # The installer's Bamboo file id, as the newest run that signed it kept it:
+    # Bamboo gives a file over 95 MiB a new id on every upload, so a later run
+    # looks it up by this id instead of uploading it again. Newest, because a run
+    # whose kept id was stale replaces it.
+    - name: Find carried files (installer's file id)
+      id: state-installer-id
+      if: steps.signing.outputs.enabled == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: node scripts/sign-release.cjs find-state --newest --name sign-state-installer-id-${{ github.ref_type }}
+
     - name: Build InfoPanel
       if: steps.signing.outputs.enabled != 'true' || steps.state-publish.outputs.run-id == ''
       run: |
@@ -132,6 +144,14 @@ jobs:
         run-id: ${{ steps.state-publish.outputs.run-id }}
         github-token: ${{ github.token }}
         repository: ${{ github.repository }}
+
+    # An artifact keeps no empty folder, so a restored publish folder would lack
+    # one the build made, and the installer built from it could differ.
+    - name: Check InfoPanel's files hold no empty folder
+      if: steps.signing.outputs.enabled == 'true' && steps.state-publish.outputs.run-id == ''
+      shell: powershell
+      run: |
+        $empty = @(Get-ChildItem -LiteralPath InfoPanel\bin\publish\win-x64 -Directory -Recurse -Force | Where-Object { -not (Get-ChildItem -LiteralPath $_.FullName -Force | Select-Object -First 1) } | ForEach-Object { $_.FullName }); if ($empty.Count -gt 0) { $empty | ForEach-Object { Write-Output "::error::Empty folder in InfoPanel's files, which an artifact can't carry: $_" }; exit 1 }; Write-Output "No empty folder in InfoPanel's files"
 
     # Before anything reaches Bamboo, so a later run signs these same bytes.
     - name: Carry InfoPanel's files
@@ -216,13 +236,52 @@ jobs:
         if-no-files-found: error
         include-hidden-files: true
 
+    - name: Restore the installer's file id
+      if: steps.sign-own.outputs.signed == 'true' && steps.state-installer-id.outputs.run-id != ''
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      with:
+        name: sign-state-installer-id-${{ github.ref_type }}
+        path: ${{ runner.temp }}
+        run-id: ${{ steps.state-installer-id.outputs.run-id }}
+        github-token: ${{ github.token }}
+        repository: ${{ github.repository }}
+
+    # Ends green whatever the script's exit code, which it hands on as exit-code,
+    # so the file ids it wrote are carried even when signing failed; the step
+    # "Fail if signing the installer failed" then turns the run red.
     - name: Sign the installer
       id: sign-installer
       if: steps.sign-own.outputs.signed == 'true'
       shell: bash
       env:
         BAMBOO_API_KEY: ${{ secrets.BAMBOO_API_KEY }}
-      run: node scripts/sign-release.cjs sign --cli "$RUNNER_TEMP/bamboo-cli/node_modules/@bamboodeploy/cli" --record "$RUNNER_TEMP/sign-installer.json" --wait-minutes 45
+      run: |
+        code=0
+        node scripts/sign-release.cjs sign --cli "$RUNNER_TEMP/bamboo-cli/node_modules/@bamboodeploy/cli" --record "$RUNNER_TEMP/sign-installer.json" --wait-minutes 45 --ids "$RUNNER_TEMP/sign-installer-ids.json" || code=$?
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        exit 0
+
+    # Kept by every run that wrote the ids (a waiting or failed run too), so the
+    # newest id reaches the next run; a re-run attempt replaces its own.
+    - name: Carry the installer's file id
+      if: steps.sign-installer.outputs.ids-written == 'true'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: sign-state-installer-id-${{ github.ref_type }}
+        path: ${{ runner.temp }}/sign-installer-ids.json
+        retention-days: 30
+        if-no-files-found: error
+        overwrite: true
+
+    # Directly after the carry: nothing else runs between a failed signing and here.
+    - name: Fail if signing the installer failed
+      if: steps.sign-own.outputs.signed == 'true' && steps.sign-installer.outputs.exit-code != '0'
+      shell: bash
+      env:
+        EXIT_CODE: ${{ steps.sign-installer.outputs.exit-code }}
+      run: |
+        echo "::error::Signing the installer failed (exit code $EXIT_CODE). The file ids it wrote were carried, so a run on this ref looks them up instead of uploading the installer again."
+        exit 1
 
     - name: Verify the installer
       if: steps.sign-installer.outputs.signed == 'true'

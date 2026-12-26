@@ -8,13 +8,21 @@
 //
 //   node scripts/sign-release.cjs sign --cli <Bamboo CLI package folder>
 //       --record <check-signatures record.json> [--wait-minutes 45] [--interval-seconds 30]
-//       [--poll-timeout-seconds 30] [--download-timeout-seconds 600]
-//   node scripts/sign-release.cjs find-state --name <artifact name>
+//       [--poll-timeout-seconds 30] [--download-timeout-seconds 600] [--ids <file ids.json>]
+//   node scripts/sign-release.cjs find-state --name <artifact name> [--newest]
 //       [--workflow .github/workflows/dotnet-desktop.yml]
 //
 // sign: for each file the record lists (each must be a regular file inside
-// the workspace), uploads it (Bamboo answers known bytes with the same file
-// id) and reads its state. done: nothing asked; queued, signing, pending:
+// the workspace), uploads it and reads its state. Bamboo answers known bytes
+// with the same file id only on its single-request upload; a file over 95 MiB
+// goes through init, storage and finalize and gets a new id each time. So
+// with --ids, a file whose id an earlier run kept there is looked up by that
+// id first: when Bamboo's status shows the same SHA-256 as the local file,
+// that id is used and nothing is uploaded; when it shows no hash, another
+// one, or no such file, the file is uploaded as usual and its new id kept.
+// The ids file is written back after the uploads, whatever the outcome
+// (temporary name, then rename; record paths, file ids and hashes only), and
+// the step output ids-written=true says it was. done: nothing asked; queued, signing, pending:
 // nothing asked; no sign job at all: asks for a signature once, a single
 // request that is never repeated in the run (when its outcome is unclear,
 // Bamboo's status decides); failed, denied, canceled, or a sign job that
@@ -38,7 +46,8 @@
 // first 12 and last 8 characters, its base64 and base64url.
 //
 // find-state: picks this repository's push or manual runs of the workflow on
-// this ref name and commit (the current run included), oldest first, and
+// this ref name and commit (the current run included), oldest first (with
+// --newest, newest first: for a file a later run may have replaced), and
 // writes the first one holding an unexpired artifact of that name as the step
 // output run-id (empty when none). A list is complete only when the items
 // read equal the count GitHub gives; anything else (an answer without its
@@ -123,12 +132,14 @@ const cell = v => String(v === undefined || v === null || v === '' ? '-' : v).re
 
 // ---------- arguments ----------
 
-function parseArgs(argv, known) {
+// known: options that take a value; flags: options that take none.
+function parseArgs(argv, known, flags = []) {
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith('--')) throw new Usage('unexpected argument (options start with --)');
     const k = a.slice(2);
+    if (flags.includes(k)) { opts[k] = true; continue; }
     if (!known.includes(k)) throw new Usage(`unknown option --${k.replace(/[^A-Za-z0-9-]/g, '?').slice(0, 40)}`);
     if (i + 1 >= argv.length) throw new Usage(`--${k} needs a value`);
     opts[k] = argv[++i];
@@ -190,8 +201,65 @@ function readRecord(recordFile) {
       throw new Failure(`${f} is outside the workspace ${workspace} (it resolves to ${real}): nothing was sent to Bamboo`);
     }
     if (!fs.statSync(real).isFile()) throw new Failure(`${f} is not a regular file: nothing was sent to Bamboo`);
-    return real;
+    return { key: f, real };
   });
+}
+
+// ---------- the file ids kept between runs ----------
+
+const FILE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const SHA256 = /^[0-9a-f]{64}$/;
+
+// The ids file: { "<record path>": { "fileId": "...", "sha256": "..." } }.
+// Missing: nothing kept yet. One that can't be read or holds another shape
+// is left aside (every file is uploaded as usual), and so is an entry that
+// isn't an id and a hash; the run says which.
+function readIds(idsFile) {
+  const ids = new Map();
+  if (!idsFile) return ids;
+  if (!fs.existsSync(idsFile)) {
+    say(`No file ids kept by an earlier run (${idsFile})`);
+    return ids;
+  }
+  let doc;
+  try {
+    doc = JSON.parse(fs.readFileSync(idsFile, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (e) {
+    say(`The file ids ${idsFile} can't be read (${e.message}): every file is uploaded`);
+    return ids;
+  }
+  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
+    say(`The file ids ${idsFile} are not a map of record paths: every file is uploaded`);
+    return ids;
+  }
+  for (const [key, v] of Object.entries(doc)) {
+    if (v && typeof v === 'object' && typeof v.fileId === 'string' && FILE_ID.test(v.fileId) && typeof v.sha256 === 'string' && SHA256.test(v.sha256)) {
+      ids.set(key, { fileId: v.fileId, sha256: v.sha256 });
+    } else {
+      say(`The file ids ${idsFile} hold no usable id for ${key}: it is uploaded`);
+    }
+  }
+  say(`File ids kept by an earlier run: ${ids.size}`);
+  return ids;
+}
+
+// Writes the ids back (temporary name, then rename): what the file held, with
+// each file this run has an id for set to that id and its local hash. Only
+// record paths, ids and hashes; a text that any form of a secret would show
+// in is not written at all.
+function writeIds(idsFile, kept, rows) {
+  const map = new Map(kept);
+  for (const r of rows) if (r.id) map.set(r.key, { fileId: r.id, sha256: r.sha256 });
+  if (map.size === 0) return false;
+  const doc = {};
+  for (const [key, v] of map) doc[key] = { fileId: v.fileId, sha256: v.sha256 };
+  const text = JSON.stringify(doc, null, 2) + '\n';
+  if (mask(text) !== text) throw new Failure(`the file ids would show a form of a secret: ${idsFile} was not written`);
+  const tmp = `${idsFile}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text, 'utf8');
+  fs.renameSync(tmp, idsFile);
+  say(`Kept ${map.size} file id(s) in ${idsFile}`);
+  return true;
 }
 
 function sha256File(file) {
@@ -272,8 +340,8 @@ const LATE = Symbol('the wait ended');
 // whenever the failure came: no connection, the time limit, a body cut or
 // stalled after the headers, a body that is not JSON, 429 or 5xx (the
 // request may or may not have reached Bamboo). Any other HTTP status stops
-// the run.
-async function call(client, method, p, timeoutMs) {
+// the run, except a 404 when the caller allows one ({ notFound }).
+async function call(client, method, p, timeoutMs, { allowNotFound = false } = {}) {
   let res;
   let text;
   try {
@@ -286,6 +354,7 @@ async function call(client, method, p, timeoutMs) {
     return { unclear: res ? `the answer broke off: ${why}` : why };
   }
   if (res.status === 429 || res.status >= 500) return { unclear: `HTTP ${res.status}` };
+  if (res.status === 404 && allowNotFound) return { notFound: true };
   let body;
   try { body = JSON.parse(text); } catch { body = undefined; }
   if (!res.ok) {
@@ -307,6 +376,33 @@ async function look(ctx, row) {
     return null;
   }
   return r.body;
+}
+
+// The look at a file by the id an earlier run kept, through the gate, before
+// any upload. Gives Bamboo's status when it shows the local file's SHA-256
+// (scan.sha256, else a top-level sha256): that id is used and nothing is
+// uploaded. Gives a string, why the id is stale, when the status shows no
+// hash or another one, or Bamboo has no such file: the file is uploaded.
+// No usable answer: looks again each interval while the gate allows, and
+// never uploads meanwhile (a new upload of a large file is a new id, never
+// signed). LATE: the wait ended first.
+async function lookKnown(ctx, row, known) {
+  for (;;) {
+    const r = await ctx.gate(() => call(ctx.client, 'GET', `/uploads/${known.fileId}`, ctx.pollMs, { allowNotFound: true }));
+    if (r === LATE) return LATE;
+    if (r.notFound) return `Bamboo has no file ${known.fileId}`;
+    if (r.unclear) {
+      say(`${row.name}: no answer from Bamboo on file ${known.fileId} (${r.unclear}); looking again, nothing uploaded meanwhile`);
+      await sleep(Math.min(ctx.intervalMs, Math.max(0, ctx.deadline - Date.now())));
+      continue;
+    }
+    const s = r.body;
+    if (!s || typeof s !== 'object') return `Bamboo's status of file ${known.fileId} is not an object`;
+    const h = s.scan && typeof s.scan === 'object' && present(s.scan.sha256) ? s.scan.sha256 : s.sha256;
+    if (!present(h)) return `Bamboo's status of file ${known.fileId} reports no hash`;
+    if (typeof h !== 'string' || h.toLowerCase() !== row.sha256) return `Bamboo's file ${known.fileId} has SHA-256 ${cell(h)}, the local file ${row.sha256}`;
+    return s;
+  }
 }
 
 // Asks Bamboo to sign one file, through the gate: a single request, never
@@ -354,7 +450,7 @@ function within(ms, promise, what) {
 
 async function sign(argv) {
   const started = Date.now();
-  const opts = parseArgs(argv, ['cli', 'record', 'wait-minutes', 'interval-seconds', 'poll-timeout-seconds', 'download-timeout-seconds']);
+  const opts = parseArgs(argv, ['cli', 'record', 'wait-minutes', 'interval-seconds', 'poll-timeout-seconds', 'download-timeout-seconds', 'ids']);
   if (!opts.cli || !opts.record) throw new Usage('sign needs --cli and --record');
   const waitMinutes = number(opts, 'wait-minutes', 45, { min: 0 });
   const intervalSeconds = number(opts, 'interval-seconds', 30, { above: 0 });
@@ -373,26 +469,58 @@ async function sign(argv) {
   const client = new BambooClient({ apiKey, log: m => say(`  ${m}`) });
   if (typeof client.req !== 'function') throw new Failure('Bamboo\'s client has no req method: nothing was sent to Bamboo');
 
-  const ctx = { client, gate, pollMs };
-  const rows = files.map(file => ({ file, name: path.basename(file), id: '', job: '', state: NOT_CHECKED, reason: '', hash: '', asked: false, unclearAsk: false }));
+  const idsFile = opts.ids ? path.resolve(opts.ids) : '';
+  const kept = readIds(idsFile);
+  const ctx = { client, gate, pollMs, deadline, intervalMs: intervalSeconds * 1000 };
+  const rows = files.map(({ key, real }) => ({ key, file: real, name: path.basename(real), id: '', job: '', state: NOT_CHECKED, reason: '', hash: '', asked: false, unclearAsk: false }));
+  // The ids are written once the uploads are over (or when the run stops with
+  // an error first), whatever comes next: done, waiting or an error.
+  let idsKept = !idsFile;
+  const keepIds = () => {
+    if (idsKept) return;
+    idsKept = true;
+    if (writeIds(idsFile, kept, rows)) setOutput('ids-written', 'true');
+  };
   try {
     for (const row of rows) {
       row.sha256 = await sha256File(row.file);
-      const up = await gate(() => client.upload(row.file));
-      if (up === LATE) {
-        for (const r of rows.filter(x => !x.id)) r.reason = 'the wait ended first';
-        say(`The wait ended before every file was uploaded`);
-        break;
+      let s;
+      const known = kept.get(row.key);
+      if (known && known.sha256 !== row.sha256) {
+        say(`${row.name}: the file id an earlier run kept (${known.fileId}) is for other bytes (${known.sha256}): uploading it`);
+      } else if (known) {
+        const k = await lookKnown(ctx, row, known);
+        if (k === LATE) {
+          row.reason = `the wait ended before Bamboo answered on file ${known.fileId}`;
+          say(`The wait ended before every file was looked at`);
+          break;
+        }
+        if (typeof k === 'string') {
+          say(`${row.name}: ${k}: uploading it`);
+        } else {
+          row.id = known.fileId;
+          s = k;
+          say(`${row.name}: file id ${row.id} (kept by an earlier run, the same SHA-256 ${row.sha256}): not uploaded again`);
+        }
       }
-      if (!up || typeof up.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(up.id)) throw new Failure(`${row.name}: Bamboo's upload answer has no file id`);
-      row.id = up.id;
-      say(`${row.name}: file id ${row.id}${up.duplicate ? ' (already uploaded)' : ''}, SHA-256 ${row.sha256}`);
-      const s = await look(ctx, row);
-      if (s === LATE) { row.reason = 'the wait ended first'; continue; }
-      if (s === null) { row.reason = 'no answer from Bamboo yet'; continue; }
+      if (!row.id) {
+        const up = await gate(() => client.upload(row.file));
+        if (up === LATE) {
+          say(`The wait ended before every file was uploaded`);
+          break;
+        }
+        if (!up || typeof up.id !== 'string' || !FILE_ID.test(up.id)) throw new Failure(`${row.name}: Bamboo's upload answer has no file id`);
+        row.id = up.id;
+        say(`${row.name}: file id ${row.id}${up.duplicate ? ' (already uploaded)' : ''}, SHA-256 ${row.sha256}`);
+        s = await look(ctx, row);
+        if (s === LATE) { row.reason = 'the wait ended first'; continue; }
+        if (s === null) { row.reason = 'no answer from Bamboo yet'; continue; }
+      }
       takeStatus(row, s);
       if (row.state === 'none') await ask(ctx, row);
     }
+    for (const r of rows.filter(x => !x.id && !x.reason)) r.reason = 'the wait ended first';
+    keepIds();
 
     for (;;) {
       const open = rows.filter(r => r.id && r.state !== 'done');
@@ -436,6 +564,11 @@ async function sign(argv) {
     addSummary(summaryTable(rows, `Signed by Bamboo (bamboodeploy.com): ${rows.length} file(s) in ${minutes} min`));
     setOutput('signed', 'true');
   } catch (e) {
+    try {
+      keepIds();
+    } catch (w) {
+      sayError(`the file ids were not kept: ${w.message}`);
+    }
     addSummary(summaryTable(rows, 'Signing through Bamboo (bamboodeploy.com) stopped with an error'));
     throw e;
   }
@@ -505,9 +638,10 @@ async function listAll(api, token, p, field, what) {
 }
 
 async function findState(argv) {
-  const opts = parseArgs(argv, ['name', 'workflow']);
+  const opts = parseArgs(argv, ['name', 'workflow'], ['newest']);
   if (!opts.name) throw new Usage('find-state needs --name');
   const name = opts.name;
+  const newest = opts.newest === true;
   const workflow = opts.workflow || DEFAULT_WORKFLOW;
   const token = requireEnv('GH_TOKEN');
   const api = (process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
@@ -516,7 +650,7 @@ async function findState(argv) {
   const ref = requireEnv('GITHUB_REF_NAME');
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo)) throw new Failure(`GITHUB_REPOSITORY is not owner/name: ${repo}`);
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Failure(`GITHUB_SHA is not a commit: ${sha}`);
-  say(`Looking for artifact ${name}: runs of ${workflow} in ${repo} on ${ref} at ${sha}, push or manual`);
+  say(`Looking for artifact ${name}: runs of ${workflow} in ${repo} on ${ref} at ${sha}, push or manual, ${newest ? 'newest' : 'oldest'} first`);
 
   // An incomplete list is an error: a run left out could hold the files.
   const runs = await listAll(api, token, `/repos/${repo}/actions/runs?head_sha=${sha}`, 'workflow_runs', `the runs of commit ${sha}`);
@@ -537,6 +671,7 @@ async function findState(argv) {
     if (!why) kept.push(r);
   }
   kept.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id - b.id));
+  if (newest) kept.reverse();
 
   let found = '';
   for (const r of kept) {
@@ -556,8 +691,8 @@ async function findState(argv) {
 // ---------- main ----------
 
 const USAGE = 'usage: sign-release.cjs sign --cli <folder> --record <record.json> [--wait-minutes 45] [--interval-seconds 30]\n'
-  + '         [--poll-timeout-seconds 30] [--download-timeout-seconds 600]\n'
-  + '       sign-release.cjs find-state --name <artifact name> [--workflow .github/workflows/dotnet-desktop.yml]';
+  + '         [--poll-timeout-seconds 30] [--download-timeout-seconds 600] [--ids <file ids.json>]\n'
+  + '       sign-release.cjs find-state --name <artifact name> [--newest] [--workflow .github/workflows/dotnet-desktop.yml]';
 
 // An error from outside the commands' own handling is masked like the rest.
 for (const event of ['uncaughtException', 'unhandledRejection']) {
