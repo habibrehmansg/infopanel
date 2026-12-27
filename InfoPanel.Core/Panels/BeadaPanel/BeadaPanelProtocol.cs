@@ -150,7 +150,8 @@ public static class BeadaPanelProtocol
     /// The path a session's frames take, for the log: <c>JPEG, 1920 x 480</c>; <c>write-through, 480 x 1920 framebuffer,
     /// turned</c>; <c>write-through, 800 x 480 framebuffer</c>; or <c>video, 480 x 320 as reported</c>. A listed model
     /// reporting an odd size (<see cref="BeadaPanelInfo.OddSize"/>) says, raw or JPEG, that the reported size doesn't
-    /// match its table entry, so write-through is off.
+    /// match its table entry, so write-through is off. On platforms 1 and 2 an odd or zero reported size says, raw, that
+    /// it took the framebuffer's size, as 1.x did.
     /// </summary>
     public static string Describe(BeadaPanelInfo info, bool jpeg)
     {
@@ -167,7 +168,7 @@ public static class BeadaPanelProtocol
         if (info.Turned)
             return FormattableString.Invariant($"{framebuffer}, turned (drawn at the reported {info.Width} x {info.Height})");
         if ((info.ResolutionX, info.ResolutionY) != (info.Width, info.Height))
-            return FormattableString.Invariant($"{framebuffer}, not turned: platform {info.Platform} keeps the framebuffer's size and orientation whatever is reported, for now (reported {info.ResolutionX} x {info.ResolutionY})");
+            return FormattableString.Invariant($"{framebuffer}, not turned: on platform {info.Platform} a reported size that isn't the framebuffer's turn takes the framebuffer's, as 1.x did (reported {info.ResolutionX} x {info.ResolutionY})");
         return framebuffer;
     }
 

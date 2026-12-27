@@ -55,7 +55,9 @@ public sealed class PanelsNotSavedException(Exception inner) : Exception("The pa
 /// once and left alone while it stays plugged in. A device no driver names is never opened.</item>
 /// <item>An identified panel is matched to a saved one by its serial (saved panels sharing it by serial and saved port
 /// together), else (a saved panel without one) by its USB port; else, or when panels sharing a serial still can't be
-/// told apart, it is saved as new, off and without a profile. A matched panel's new port or model is saved.</item>
+/// told apart, it is saved as new, off and without a profile. A matched panel's new port or model is saved; a BeadaPanel
+/// a client saved from 1.x (<c>v1</c>) and never plugged in before, turned on platform 1 or 2 (the i.MX6 panels, which
+/// 1.x drew in the framebuffer's orientation), has its rotation turned back a quarter in the same write, once.</item>
 /// <item>A saved panel runs while it is connected, enabled, and its profile exists and is ready; otherwise it is
 /// stopped, its screen off, its settings kept. A session that fails is started again on the next pass, its reason kept
 /// and logged once. A profile whose frames stop (deleted, or it can't be drawn) turns the panel off until the profiles
@@ -878,6 +880,7 @@ public sealed class PanelManager : IAsyncDisposable
         var name = NameOf(driver.Family);
         var model = identity.Model;
         var serial = identity.Serial;
+        var info = (driver as BeadaPanelDriver)?.InfoOf(identity);
         SavedPanel saved;
         if (index < 0)
         {
@@ -896,12 +899,21 @@ public sealed class PanelManager : IAsyncDisposable
         else
         {
             saved = _devices[index];
-            if (saved.Port != usb.PortPath || saved.Model != model || (saved.Serial == null && serial != null))
+            var before = saved.Rotation;
+            // 1.x drew an i.MX6 panel in its framebuffer's orientation, unturned; one turned here (drawn at the reported
+            // size, turned a quarter into the framebuffer) is brought over from 1.x a quarter back, once: at its first
+            // plug-in, which sets its port.
+            var fromV1 = saved.V1 != null && saved.Port == null && info is { Turned: true, Platform: 1 or 2 };
+            var rotation = fromV1 ? (PanelRotation)(((int)before + 270) % 360) : before;
+            if (saved.Port != usb.PortPath || saved.Model != model || (saved.Serial == null && serial != null) || rotation != before)
             {
-                saved = saved with { Port = usb.PortPath, Model = model, Serial = saved.Serial ?? serial };
+                saved = saved with { Port = usb.PortPath, Model = model, Serial = saved.Serial ?? serial, Rotation = rotation };
                 _devices[index] = saved;
                 Save();
             }
+            if (fromV1)
+                _logger.Information("{Family:l} {Model} at {Port} ({Id}): brought over from 1.x, its rotation {Before}° is now {After}°: on platform {Platform} rotation 0 is now the orientation the panel reports ({Width} x {Height}), where 1.x's was its framebuffer's ({FramebufferWidth} x {FramebufferHeight})",
+                    name, model, usb.PortPath, saved.Id, (int)before, (int)rotation, info!.Platform, info.Width, info.Height, info.FramebufferWidth, info.FramebufferHeight);
             if (adopted)
                 _logger.Information("{Family:l} {Model} at {Port}, serial {Serial}: taken as the saved panel {Id}, saved without a serial and never plugged in before",
                     name, model, usb.PortPath, serial ?? "none", saved.Id);
@@ -913,7 +925,7 @@ public sealed class PanelManager : IAsyncDisposable
         runtime.Usb = usb;
         runtime.Driver = driver;
         runtime.Identity = identity;
-        runtime.Info = (driver as BeadaPanelDriver)?.InfoOf(identity);
+        runtime.Info = info;
         runtime.Reason = null;
         if (_forgottenJpegEnds.Remove(usb, out var ended) && !(runtime.JpegEndedAt > ended))
             runtime.JpegEndedAt = ended;

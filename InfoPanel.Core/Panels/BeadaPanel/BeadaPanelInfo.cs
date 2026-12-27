@@ -16,7 +16,8 @@ public enum BeadaPanelInfoError
     Type,
     /// <summary>
     /// A reported size of zero pixels across or down (refused before any framebuffer stands in for it; on platforms 1
-    /// and 2 a model in the table takes its framebuffer's size whatever is reported, as in 1.x), or a reported size the
+    /// and 2 a model in the table takes its framebuffer's size for any size but the framebuffer's turn (a 0 included),
+    /// as in 1.x), or a reported size the
     /// panel is driven at (on the video path) over <see cref="BeadaPanelInfo.MaxReportedSize"/> either way.
     /// </summary>
     NoSize,
@@ -53,8 +54,9 @@ public sealed record BeadaPanelInfo(
     /// A model in the table, off platforms 1 and 2, reporting a size that is neither its framebuffer's nor that size
     /// turned: no write-through at all. It is driven as before write-through (the video path's start tag, raw or JPEG,
     /// the probe and the devices list, all at the reported size), and its session says in the log that the reported
-    /// size doesn't match the table, so write-through is off. Platforms 1 and 2 take the table's size whatever is
-    /// reported, as in 1.x. (Whether a panel ever reports such a size, and what it would mean, is an open question.)
+    /// size doesn't match the table, so write-through is off. Platforms 1 and 2 take the table's size for any size but
+    /// the framebuffer's turn (a 0 included), as in 1.x. (Whether a panel ever reports such a size, and what it would
+    /// mean, is an open question.)
     /// </summary>
     public bool OddSize => Model.Listed && Platform is not (1 or 2)
         && (ResolutionX, ResolutionY) != (Model.Width, Model.Height)
@@ -63,10 +65,10 @@ public sealed record BeadaPanelInfo(
     /// <summary>
     /// Whether each raw frame, drawn at the reported size, is turned a quarter into the framebuffer
     /// (<see cref="BeadaPanelProtocol.TurnIntoFramebuffer"/>): write-through, a framebuffer that isn't square, and the
-    /// reported size exactly the framebuffer's turned. Platforms 1 and 2 (the i.MX6 panels) are left out for now: they
-    /// keep 1.x's rule, the framebuffer's size and orientation whatever is reported.
+    /// reported size exactly the framebuffer's turned, on every platform. On platforms 1 and 2 (the i.MX6 panels) any
+    /// other reported size (a 0 included) keeps 1.x's rule: the framebuffer's size, unturned.
     /// </summary>
-    public bool Turned => WriteThrough && Platform is not (1 or 2) && Model.Width != Model.Height
+    public bool Turned => WriteThrough && Model.Width != Model.Height
         && ResolutionX == Model.Height && ResolutionY == Model.Width;
 
     /// <summary>

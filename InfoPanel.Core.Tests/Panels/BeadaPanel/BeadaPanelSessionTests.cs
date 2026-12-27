@@ -508,7 +508,7 @@ public class BeadaPanelSessionTests
     }
 
     // Issue 187: write-through for every model in the table, the frame turned into a framebuffer that is the reported
-    // size turned, platforms 1 and 2 as they were.
+    // size turned, on every platform; platforms 1 and 2 keep 1.x's rule for any other reported size.
 
     [Theory]
     [InlineData(0)]
@@ -583,18 +583,164 @@ public class BeadaPanelSessionTests
     [Theory]
     [InlineData(2, 1)]
     [InlineData(1, 2)]
-    public void A_model_3_on_platforms_1_and_2_is_its_framebuffers_size_and_frames_go_as_written(byte panelLink, byte platform)
+    public void A_model_3_on_platforms_1_and_2_is_drawn_at_480_by_320_and_written_turned_into_its_framebuffer(byte panelLink, byte platform)
     {
+        // The reporter's Model 3 on the i.MX6 panels: as on platform 4, rotation 0 is the reported 480 × 320 and each
+        // frame is turned into the 320 × 480 framebuffer.
         var (backend, device) = Panel(V.InfoReply(panelLink, platform, 3, 480, 320));
+        var events = new List<LogEvent>();
 
-        var session = Started(backend);
-        Assert.Equal((320, 480), (session.Width, session.Height));
-        var frame = Frame(session.FrameLength, 0x31);
+        var start = BeadaPanelSession.Start(backend, PanelId, 100, PanelEncoding.Raw, backend.Clock, CancellationToken.None, logger: Logger(events));
+        var session = start.Session!;
+        Assert.Equal((480, 320), (session.Width, session.Height));
+        Assert.Equal(480 * 320 * 2, session.FrameLength);
+
+        const int w = 480, h = 320;
+        var frame = new byte[w * h * 2];
+        Array.Fill(frame, (byte)0x08);
+        SetPixel(frame, w, 0, 0, 0x1111);         // top-left
+        SetPixel(frame, w, w - 1, 0, 0x2222);     // top-right
+        SetPixel(frame, w, 0, h - 1, 0x3333);     // bottom-left
+        SetPixel(frame, w, w - 1, h - 1, 0x4444); // bottom-right
         Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
         session.Stop();
 
         Assert.Equal(panelLink == 1 ? V.LegacyCommand1_320x480 : V.StartMediaStream320x480, device.Transfers[4].Data);
-        Assert.Equal(frame, device.Transfers[5].Data);
+        var written = device.Transfers[5].Data;
+        Assert.Equal(frame.Length, written.Length);
+        Assert.Equal(0x1111, PixelOf(written, h, h - 1, 0));
+        Assert.Equal(0x3333, PixelOf(written, h, 0, 0));
+        Assert.Equal(0x2222, PixelOf(written, h, h - 1, w - 1));
+        Assert.Equal(0x4444, PixelOf(written, h, 0, w - 1));
+        Assert.Equal(frame, Unturned(written, w, h));
+        Assert.Equal(new byte[frame.Length], device.Transfers[^2].Data);
+
+        var line = Assert.Single(events).RenderMessage();
+        Assert.Contains("write-through", line);
+        Assert.Contains("320 x 480 framebuffer", line);
+        Assert.Contains("turned", line);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(270)]
+    public void A_1x_rotation_turned_back_a_quarter_writes_what_1x_wrote_at_it(int rotation)
+    {
+        // 1.x drew a platform-1 Model 3 at its 320 × 480 framebuffer, unturned, at rotation r. Now it is drawn at the
+        // reported 480 × 320 and turned into the framebuffer, so a panel brought over from 1.x at r is driven at
+        // r - 90: with a profile that fits exactly, the bytes written are 1.x's.
+        var turned = rotation is 90 or 270;
+        var source = Noise(turned ? 480 : 320, turned ? 320 : 480, 187 + rotation);
+        Assert.Equal(0, DifferingBytes(source, rotation));
+    }
+
+    [Theory]
+    [InlineData(800, 480, 90)]  // the profile fits the panel: exactly 1.x's bytes
+    [InlineData(640, 478, 0)]   // an odd margin along the framebuffer's long side, which the turn leaves where it was
+    public void A_1x_rotation_turned_back_a_quarter_on_a_profile_scaled_to_fit_is_1xs_bytes_where_the_margin_is_even_or_unmoved(int width, int height, int rotation)
+    {
+        var (oneX, now) = OneXAndNow(Noise(width, height, width + height), rotation);
+        var differing = Differing(oneX, now, 0, 0);
+        TestContext.Current.TestOutputHelper?.WriteLine($"{width} x {height} at rotation {rotation}: {differing} of {oneX.Length} bytes differ from 1.x's");
+        Assert.Equal(0, differing);
+    }
+
+    [Theory]
+    [InlineData(475, 800, 0)]
+    [InlineData(475, 800, 180)]
+    [InlineData(800, 475, 90)]
+    [InlineData(800, 475, 270)]
+    public void A_1x_rotation_turned_back_a_quarter_on_a_profile_with_an_odd_margin_on_the_turned_axis_is_centred_a_pixel_over(int width, int height, int rotation)
+    {
+        // A profile whose canvas is not the panel's size and leaves an odd margin on the turned axis is centred one pixel
+        // over from 1.x: 1.x put the letterboxed picture at the framebuffer's integer-halved margin, the converted path
+        // centres it in the reported orientation and the turn then moves it by the margin's half pixel (475 x 800 at
+        // rotation 0: a 285-pixel-wide picture at x 17 in 1.x, at x 18 now). Accepted: the picture itself is unchanged,
+        // only where it sits: the whole written frame is 1.x's moved right one framebuffer pixel (one pixel up in the
+        // orientation the panel reports), the column it exposes black, the letterbox's colour.
+        var (oneX, now) = OneXAndNow(Noise(width, height, width + height), rotation);
+        var differing = Differing(oneX, now, 0, 0);
+        var shifted = ShiftedRight(oneX);
+        var differingFromShifted = shifted.Where((b, i) => b != now[i]).Count();
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"{width} x {height} at rotation {rotation}: {differing} of {oneX.Length} bytes differ from 1.x's, "
+            + $"{differingFromShifted} from 1.x's moved one pixel right");
+        Assert.NotEqual(0, differing);
+        Assert.Equal(0, differingFromShifted);
+    }
+
+    // The 320 x 480 two-byte-pixel frame moved right one pixel in each row, its first column black (0).
+    private static byte[] ShiftedRight(byte[] frame)
+    {
+        const int w = 320, h = 480;
+        var shifted = new byte[frame.Length];
+        for (var y = 0; y < h; y++)
+            Array.Copy(frame, y * w * 2, shifted, (y * w + 1) * 2, (w - 1) * 2);
+        return shifted;
+    }
+
+    private static SkiaSharp.SKBitmap Noise(int width, int height, int seed)
+    {
+        var bitmap = new SkiaSharp.SKBitmap(new SkiaSharp.SKImageInfo(width, height, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Premul));
+        var pixels = new byte[width * height * 4];
+        new Random(seed).NextBytes(pixels);
+        for (var i = 3; i < pixels.Length; i += 4)
+            pixels[i] = 255;
+        System.Runtime.InteropServices.Marshal.Copy(pixels, 0, bitmap.GetPixels(), pixels.Length);
+        return bitmap;
+    }
+
+    private static int DifferingBytes(SkiaSharp.SKBitmap source, int rotation)
+    {
+        var (expected, written) = OneXAndNow(source, rotation);
+        return Differing(expected, written, 0, 0);
+    }
+
+    // 1.x's bytes for the source at the rotation (drawn at the 320 × 480 framebuffer, unturned) and the bytes a
+    // platform-1 Model 3 session writes for it at (rotation + 270) mod 360, drawn at the reported 480 × 320.
+    private static (byte[] OneX, byte[] Now) OneXAndNow(SkiaSharp.SKBitmap source, int rotation)
+    {
+        using (source)
+        using (var pixmap = source.PeekPixels())
+        {
+            var expected = new byte[320 * 480 * 2];
+            PanelTransform.Render(pixmap, expected, 320, 480, (PanelRotation)rotation, PanelPixelFormat.Rgb565Le);
+
+            var (backend, device) = Panel(V.InfoReply(2, 1, 3, 480, 320));
+            var session = Started(backend);
+            Assert.Equal((480, 320), (session.Width, session.Height));
+            var frame = new byte[480 * 320 * 2];
+            PanelTransform.Render(pixmap, frame, 480, 320, (PanelRotation)((rotation + 270) % 360), PanelPixelFormat.Rgb565Le);
+            Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
+            session.Stop();
+
+            var written = device.Transfers[5].Data;
+            Assert.Equal(expected.Length, written.Length);
+            return (expected, written);
+        }
+    }
+
+    // The bytes (of the framebuffer's 320 × 480 two-byte pixels) where 1.x's picture moved by (dx, dy) pixels differs
+    // from the written one, over the pixels both cover; (0, 0) compares them as they are.
+    private static int Differing(byte[] oneX, byte[] now, int dx, int dy)
+    {
+        const int w = 320, h = 480;
+        var differing = 0;
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 0; x < w; x++)
+            {
+                int nx = x + dx, ny = y + dy;
+                if (nx < 0 || nx >= w || ny < 0 || ny >= h)
+                    continue;
+                for (var b = 0; b < 2; b++)
+                    if (oneX[(y * w + x) * 2 + b] != now[(ny * w + nx) * 2 + b])
+                        differing++;
+            }
+        }
+        return differing;
     }
 
     [Fact]

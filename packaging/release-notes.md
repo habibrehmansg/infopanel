@@ -3,6 +3,15 @@
 **The editor is invite-only during the beta.** **Open Editor** opens the editor in your browser, and it asks you to
 sign in: for now, only invited people can.
 
+## BeadaPanel rotation
+
+A BeadaPanel now shows rotation 0 the way the panel reports its own screen, on every model. Some BeadaPanels with an
+i.MX6 processor, such as the BeadaPanel 3, showed a landscape profile on its side at 0° in 1.x and in earlier
+InfoPanel 2.0 betas. If one of them shows your profile on its side after this update, because you set its rotation in an earlier
+beta to fix that or brought it over from 1.x in one, take 90° off its rotation in the editor (90° becomes 0°, 0° becomes
+270°). A panel like that brought over from 1.x from now on is adjusted the first time it's plugged in. If a panel shows your
+profile upside down, turn it 180°.
+
 ## Install on a Mac (Apple silicon, macOS 15 or later)
 
 1. Download `InfoPanel-<version>-mac-arm64.dmg` and open it.

@@ -173,7 +173,8 @@ public class BeadaPanelProtocolTests
     [InlineData(1, 480, 0)]
     public void A_listed_model_on_platforms_1_and_2_reporting_no_size_keeps_its_framebuffers_size(byte platform, ushort resX, ushort resY)
     {
-        // The i.MX6 panels as in 1.x: the framebuffer's size whatever is reported, on either path.
+        // The i.MX6 panels as in 1.x: the framebuffer's size for any size but the framebuffer's turn (a 0 included), on
+        // either path.
         var info = Parse(V.InfoReply(2, platform, 3, resX, resY));
         Assert.Equal((320, 480), (info.Width, info.Height));
         Assert.Equal("JPEG, 320 x 480", BeadaPanelProtocol.Describe(info, jpeg: true));
@@ -205,14 +206,46 @@ public class BeadaPanelProtocolTests
     [Theory]
     [InlineData(2, 1)]
     [InlineData(1, 2)]
-    public void A_model_3_on_platforms_1_and_2_keeps_the_framebuffers_size_unturned(byte panelLink, byte platform)
+    public void A_model_3_on_platforms_1_and_2_reporting_its_framebuffer_turned_is_its_reported_size_and_turned(byte panelLink, byte platform)
     {
-        // The i.MX6 panels keep 1.x's rule for now: the framebuffer's size and orientation, whatever is reported.
+        // Issue 187, the reporter's Model 3 on the i.MX6 panels: the turn rule holds on every platform, so the reported
+        // 480 × 320 is rotation 0 and each frame is turned into the 320 × 480 framebuffer, as on platform 4.
         var info = Parse(V.InfoReply(panelLink, platform, modelCode: 3, resX: 480, resY: 320));
         Assert.True(info.WriteThrough);
-        Assert.False(info.Turned);
-        Assert.Equal((320, 480), (info.Width, info.Height));
+        Assert.True(info.Turned);
+        Assert.Equal((480, 320), (info.Width, info.Height));
+        Assert.Equal((320, 480), (info.FramebufferWidth, info.FramebufferHeight));
+        Assert.Equal(V.WriteThrough320x480, BeadaPanelProtocol.FormatString(info));
         Assert.Equal(panelLink == 1 ? V.LegacyCommand1_320x480 : V.StartMediaStream320x480, BeadaPanelProtocol.StartStream(info));
+        Assert.Contains("turned", BeadaPanelProtocol.Describe(info, jpeg: false));
+        Assert.DoesNotContain("not turned", BeadaPanelProtocol.Describe(info, jpeg: false));
+    }
+
+    [Fact]
+    public void On_platforms_1_and_2_an_odd_or_zero_size_keeps_the_framebuffers_size_unturned()
+    {
+        // Any reply on the i.MX6 panels that isn't the framebuffer's size turned keeps 1.x's rule: the table's size,
+        // write-through, unturned, and the log says so plainly.
+        var five = Parse(V.InfoReply(2, 1, 0, 1024, 600));
+        Assert.False(five.Turned);
+        Assert.Equal((800, 480), (five.Width, five.Height));
+        Assert.Equal(V.StartMediaStream800x480, BeadaPanelProtocol.StartStream(five));
+        Assert.Equal("write-through, 800 x 480 framebuffer, not turned: on platform 1 a reported size that isn't the framebuffer's turn takes the framebuffer's, as 1.x did (reported 1024 x 600)",
+            BeadaPanelProtocol.Describe(five, jpeg: false));
+
+        var zero = Parse(V.InfoReply(2, 1, 3, 0, 0));
+        Assert.False(zero.Turned);
+        Assert.Equal((320, 480), (zero.Width, zero.Height));
+        Assert.Equal(V.StartMediaStream320x480, BeadaPanelProtocol.StartStream(zero));
+        Assert.Equal("write-through, 320 x 480 framebuffer, not turned: on platform 1 a reported size that isn't the framebuffer's turn takes the framebuffer's, as 1.x did (reported 0 x 0)",
+            BeadaPanelProtocol.Describe(zero, jpeg: false));
+
+        var half = Parse(V.InfoReply(1, 2, 3, 0, 320));
+        Assert.False(half.Turned);
+        Assert.Equal((320, 480), (half.Width, half.Height));
+        Assert.Equal(V.LegacyCommand1_320x480, BeadaPanelProtocol.StartStream(half));
+        Assert.Equal("write-through, 320 x 480 framebuffer, not turned: on platform 2 a reported size that isn't the framebuffer's turn takes the framebuffer's, as 1.x did (reported 0 x 320)",
+            BeadaPanelProtocol.Describe(half, jpeg: false));
     }
 
     [Fact]
@@ -342,8 +375,10 @@ public class BeadaPanelProtocolTests
         Assert.Equal(4096u, info.StorageKb);
         Assert.Equal(100, info.MaxBrightness);
         Assert.Equal(80, info.CurrentBrightness);
-        // Model Y is 480 × 1920 (BeadaPanelModelDatabase.cs:29); write-through streams that size.
-        Assert.Equal((480, 1920), (info.Width, info.Height));
+        // Model Y is 480 × 1920 (BeadaPanelModelDatabase.cs:29): the reported 1920 × 480 is that framebuffer turned, so
+        // it is drawn at the reported size and turned into the framebuffer, which write-through streams.
+        Assert.Equal((1920, 480), (info.Width, info.Height));
+        Assert.Equal((480, 1920), (info.FramebufferWidth, info.FramebufferHeight));
     }
 
     [Fact]

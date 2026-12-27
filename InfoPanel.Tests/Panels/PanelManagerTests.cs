@@ -23,6 +23,7 @@ public sealed class PanelManagerTests : IAsyncDisposable
     private readonly List<LogEvent> _events;
     private readonly Serilog.ILogger _logger;
     private PanelManager? _manager;
+    private int _writes; // devices.json's writes by the manager, after the panels a test saves first
 
     public PanelManagerTests() => (_logger, _events) = PanelStoreTests.Logged();
 
@@ -51,6 +52,12 @@ public sealed class PanelManagerTests : IAsyncDisposable
         var store = PanelStore.Read(StoreFile, _logger);
         if (saved.Length > 0)
             store.Save(saved);
+        var write = store.Writer;
+        store.Writer = (path, bytes, replaced) =>
+        {
+            Interlocked.Increment(ref _writes);
+            write(path, bytes, replaced);
+        };
         var host = new PanelHost(
             ProfileReady: id => { lock (_ready) return _ready.Contains(id); },
             Attach: sink => { lock (_attached) _attached.Add(sink); return true; },
@@ -583,5 +590,104 @@ public sealed class PanelManagerTests : IAsyncDisposable
         Assert.True(EndsWithScreenOff(one));
         Assert.True(EndsWithScreenOff(two));
         Assert.Equal(0, one.OpenHandles + two.OpenHandles);
+    }
+
+    // ---- a panel brought over from 1.x: its rotation turned back a quarter at its first plug-in -------------------
+
+    private const string FromV1Id = "5d6e7f80-1a2b-4c3d-8e9f-0a1b2c3d4e5f";
+
+    /// <summary>A BeadaPanel at 0-1 replying with <paramref name="panelLink"/>, <paramref name="platform"/>, the model code and the reported size.</summary>
+    private FakeUsbDevice PlugReply(byte panelLink, byte platform, byte modelCode, ushort resX, ushort resY, string serial = "A1B2C3", byte address = 4) =>
+        _backend.Add(new FakeUsbDevice(new UsbDeviceId(BeadaPanelProtocol.VendorId, BeadaPanelProtocol.ProductId, 0, address, "0-1"))
+        {
+            Reply = PanelReplies.Info(panelLink, platform, modelCode, resX, resY, serial),
+            UsbSerial = serial.Length > 0 ? serial : null,
+        });
+
+    /// <summary>A panel a client saved from 1.x (<c>v1</c> set), enabled with a ready profile, never plugged in (no port).</summary>
+    private static SavedPanel FromV1(string model, PanelRotation rotation, string? serial = "A1B2C3", string? port = null, bool v1 = true) =>
+        new SavedPanel(FromV1Id, SavedPanel.BeadaPanelFamily, model, serial, port, true, "p-1", rotation, Encoding: PanelEncoding.Raw)
+        {
+            V1 = v1 ? new PanelV1Identity(@"USB\VID_4E58&PID_1001\A1B2C3", "Port_#0001.Hub_#0001") : null,
+        };
+
+    public static TheoryData<byte, byte, int, bool> TurnedImx6 => new()
+    {
+        // PanelLink 2 on platform 1 and PanelLink 1 on platform 2, each rotation, matched by serial and adopted.
+        { 2, 1, 0, true }, { 2, 1, 90, false }, { 2, 1, 180, true }, { 2, 1, 270, false },
+        { 1, 2, 0, false }, { 1, 2, 90, true }, { 1, 2, 180, false }, { 1, 2, 270, true },
+    };
+
+    [Theory]
+    [MemberData(nameof(TurnedImx6))]
+    public async Task A_1x_panel_turned_on_platforms_1_and_2_has_a_quarter_taken_off_its_rotation_with_its_port_in_one_write(byte panelLink, byte platform, int rotation, bool bySerial)
+    {
+        PlugReply(panelLink, platform, 3, 480, 320, serial: bySerial ? "A1B2C3" : "");
+        var manager = Manager(FromV1("3", (PanelRotation)rotation, serial: bySerial ? "A1B2C3" : null));
+
+        await manager.RunPassAsync();
+
+        var expected = (PanelRotation)((rotation + 270) % 360);
+        var running = await Until(manager, s => s.State == "running");
+        Assert.Equal((FromV1Id, "0-1", expected), (running.Saved.Id, running.Saved.Port, running.Saved.Rotation));
+        Assert.Equal(1, _writes);
+        var written = Assert.Single(PanelStore.Read(StoreFile, _logger).Devices);
+        Assert.Equal(("0-1", expected), (written.Port, written.Rotation));
+        Assert.NotNull(written.V1);
+        var line = Assert.Single(_events, e => e.RenderMessage().Contains("brought over from 1.x")).RenderMessage();
+        Assert.Contains($"its rotation {rotation}° is now {(int)expected}°", line);
+        Assert.Equal(expected, Assert.IsType<PanelSink>(Assert.Single(_attached)).Rotation);
+    }
+
+    public static TheoryData<string, byte, byte, byte, ushort, ushort, string?, bool> LeftAsItIs => new()
+    {
+        // Platform 4: 1.x streamed video there, at the reported size.
+        { "platform 4", 2, 4, 3, 480, 320, null, true },
+        // Platform 1, model 5 reporting its framebuffer's 800 × 480: not turned.
+        { "not turned", 2, 1, 0, 800, 480, null, true },
+        // Already plugged in under 2.0 (a beta panel): the port is set.
+        { "plugged in", 2, 1, 3, 480, 320, "0-1", true },
+        // A client's save without v1.
+        { "no v1", 2, 1, 3, 480, 320, null, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(LeftAsItIs))]
+    public async Task A_panel_not_turned_from_a_1x_save_on_platforms_1_and_2_keeps_its_rotation(string why, byte panelLink, byte platform, byte modelCode, ushort resX, ushort resY, string? port, bool v1)
+    {
+        PlugReply(panelLink, platform, modelCode, resX, resY);
+        var manager = Manager(FromV1(modelCode == 0 ? "5" : "3", PanelRotation.Rotate90, port: port, v1: v1));
+
+        await manager.RunPassAsync();
+
+        var running = await Until(manager, s => s.State == "running");
+        Assert.True(running.Saved.Rotation == PanelRotation.Rotate90, why);
+        Assert.Equal(PanelRotation.Rotate90, Assert.Single(PanelStore.Read(StoreFile, _logger).Devices).Rotation);
+        Assert.DoesNotContain(_events, e => e.RenderMessage().Contains("brought over from 1.x"));
+    }
+
+    [Fact]
+    public async Task A_1x_panel_is_adjusted_once_not_again_when_plugged_in_again_or_after_a_restart()
+    {
+        var device = PlugReply(2, 1, 3, 480, 320);
+        var manager = Manager(FromV1("3", PanelRotation.Rotate90));
+        await manager.RunPassAsync();
+        Assert.Equal(PanelRotation.None, (await Until(manager, s => s.State == "running")).Saved.Rotation);
+
+        _backend.Unplug(device);
+        await manager.RunPassAsync();
+        await Until(manager, s => s.State == "notConnected");
+        // Claimed again in the pass that finds it (whether its runner starts in that pass or the next doesn't matter here).
+        PlugReply(2, 1, 3, 480, 320, address: 9);
+        await manager.RunPassAsync();
+        Assert.Equal(PanelRotation.None, (await Until(manager, s => s.Connected)).Saved.Rotation);
+
+        await manager.DisposeAsync();
+        _manager = null;
+        var next = Manager();
+        await next.RunPassAsync();
+        Assert.Equal(PanelRotation.None, (await Until(next, s => s.Connected)).Saved.Rotation);
+        Assert.Equal(PanelRotation.None, Assert.Single(PanelStore.Read(StoreFile, _logger).Devices).Rotation);
+        Assert.Single(_events, e => e.RenderMessage().Contains("brought over from 1.x"));
     }
 }

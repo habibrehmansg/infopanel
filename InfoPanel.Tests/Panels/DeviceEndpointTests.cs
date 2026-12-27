@@ -405,6 +405,45 @@ public sealed class DeviceEndpointTests
         Assert.Contains("\"brightness\":100", File.ReadAllText(Path.Combine(engine.DataDir, "devices.json")).Replace(" ", ""));
     }
 
+    /// <summary>A BeadaPanel Model 3 on platform 1 (the i.MX6) reporting 480 × 320, its framebuffer 320 × 480.</summary>
+    private static FakeUsbDevice Imx6Model3(FakeUsbBackend backend) =>
+        backend.Add(new FakeUsbDevice(new UsbDeviceId(BeadaPanelProtocol.VendorId, BeadaPanelProtocol.ProductId, 0, 4, "0-1"))
+        {
+            Reply = PanelReplies.Info(2, 1, 3, 480, 320, Serial),
+        });
+
+    [Fact]
+    public async Task A_model_3_on_platform_1_answers_the_size_it_reports()
+    {
+        await using var engine = new EngineFactory();
+        var backend = new FakeUsbBackend();
+        Imx6Model3(backend);
+        await using var factory = WithPanels(engine, backend);
+        using var api = Client(factory);
+
+        var device = await Until(api, d => d.GetProperty("state").GetString() == "off");
+        var model = device.GetProperty("model");
+        Assert.Equal(("3", 480, 320), (model.GetProperty("id").GetString(), model.GetProperty("width").GetInt32(), model.GetProperty("height").GetInt32()));
+    }
+
+    [Fact]
+    public async Task A_1x_panel_saved_at_rotation_90_answers_0_once_plugged_in_on_platform_1()
+    {
+        await using var engine = new EngineFactory();
+        const string id = "00000000-0000-4000-8000-0000000000b3";
+        SavedBefore(engine,
+            $$$"""{"id": "{{{id}}}", "family": "beadapanel", "model": "3", "serial": "{{{Serial}}}", "port": null, "enabled": false, "profileId": null, "rotation": 90, "brightness": 100, "v1": {"deviceId": "USB\\VID_4E58&PID_1001\\{{{Serial}}}", "deviceLocation": "Port_#0001.Hub_#0001"}}""");
+        var backend = new FakeUsbBackend();
+        Imx6Model3(backend);
+        await using var factory = WithPanels(engine, backend);
+        using var api = Client(factory);
+
+        var device = await Until(api, d => d.GetProperty("connected").GetBoolean());
+        Assert.Equal(id, device.GetProperty("id").GetString());
+        Assert.Equal(0, device.GetProperty("settings").GetProperty("rotation").GetInt32());
+        Assert.Equal("0-1", device.GetProperty("details").GetProperty("port").GetString());
+    }
+
     [Fact]
     public async Task A_device_it_doesnt_have_is_404()
     {
