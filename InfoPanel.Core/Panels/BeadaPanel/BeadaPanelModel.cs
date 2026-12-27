@@ -1,18 +1,25 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 
 namespace InfoPanel.Panels.BeadaPanel;
 
 /// <summary>
-/// A BeadaPanel model: the code its info reply carries, its id (<c>6C</c>), and its native size, which a write-through
-/// stream uses. Names and physical sizes are the client's.
+/// A BeadaPanel model: the code its info reply carries, its id (<c>6C</c>), and its framebuffer's size, which a
+/// write-through stream uses (0 × 0 for a model the table doesn't list). Names and physical sizes are the client's.
 /// </summary>
 public sealed record BeadaPanelModel(byte Code, string Id, int Width, int Height)
 {
     /// <summary>The model's name in InfoPanel 1.x (<c>Model6C</c>): 1.4's model enum's name, which 1.4 stored with each panel.</summary>
     public string V1Model => "Model" + Id;
 
-    /// <summary>The 21 models InfoPanel 1.4 knows. Code 1 has no entry: a panel reporting it isn't driven.</summary>
+    /// <summary>Whether the table lists the model, so its framebuffer's size is known and it streams write-through.</summary>
+    public bool Listed => ByCode(Code) == this;
+
+    /// <summary>
+    /// The 21 models InfoPanel 1.4 knows. Code 1 has no entry: a panel reporting it, or any code not here, is an
+    /// <see cref="Unlisted"/> model.
+    /// </summary>
     public static IReadOnlyList<BeadaPanelModel> All { get; } =
     [
         new(17, "2", 480, 480),
@@ -42,4 +49,10 @@ public sealed record BeadaPanelModel(byte Code, string Id, int Width, int Height
 
     /// <summary>The model with <paramref name="code"/>, or null.</summary>
     public static BeadaPanelModel? ByCode(byte code) => ByCodes.GetValueOrDefault(code);
+
+    /// <summary>
+    /// A model the table doesn't list: its id <c>code-{n}</c>, the code in decimal (never a bare number, which could pass
+    /// for a model's id such as <c>11</c>), and no framebuffer. It streams on the video path at the size it reports.
+    /// </summary>
+    public static BeadaPanelModel Unlisted(byte code) => new(code, FormattableString.Invariant($"code-{code}"), 0, 0);
 }

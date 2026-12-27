@@ -1,7 +1,9 @@
 using Xunit;
 using InfoPanel.Core.Tests.Panels.Usb;
+using InfoPanel.Panels;
 using InfoPanel.Panels.BeadaPanel;
 using InfoPanel.Panels.Usb;
+using Serilog.Events;
 using V = InfoPanel.Core.Tests.Panels.BeadaPanel.BeadaPanelVectors;
 
 namespace InfoPanel.Core.Tests.Panels.BeadaPanel;
@@ -46,10 +48,10 @@ public class BeadaPanelSessionTests
         { 2, 1, 0, 1024, 600, V.StartMediaStream800x480, V.EndMediaStream, 50, 800 * 480 * 2 },
         // PanelLink 1, write-through (platform 2): LegacyCommand1 and 2, brightness 50 → 62.
         { 1, 2, 0, 1024, 600, V.LegacyCommand1_800x480, V.LegacyCommand2, 62, 800 * 480 * 2 },
-        // PanelLink 2, platform 0: the reported 480 × 320, RGB16.
-        { 2, 0, 3, 480, 320, V.StartMediaStream480x320, V.EndMediaStream, 50, 480 * 320 * 2 },
-        // PanelLink 1, platform 0.
-        { 1, 0, 3, 480, 320, V.LegacyCommand1_480x320, V.LegacyCommand2, 62, 480 * 320 * 2 },
+        // PanelLink 2, platform 0, a model the table doesn't list (code 27): the reported 480 × 320, RGB16.
+        { 2, 0, 27, 480, 320, V.StartMediaStream480x320, V.EndMediaStream, 50, 480 * 320 * 2 },
+        // PanelLink 1, platform 0, unlisted.
+        { 1, 0, 27, 480, 320, V.LegacyCommand1_480x320, V.LegacyCommand2, 62, 480 * 320 * 2 },
     };
 
     [Theory]
@@ -244,14 +246,33 @@ public class BeadaPanelSessionTests
         Assert.Empty(device.Transfers);
     }
 
-    [Fact]
-    public void A_panel_whose_reply_doesnt_parse_isnt_started()
+    [Theory]
+    [InlineData(0, (byte)'X')] // no STATUS-LINK header
+    [InlineData(12, 2)] // not a GetPanelInfo reply
+    public void A_panel_whose_reply_doesnt_parse_isnt_started(int at, byte value)
     {
-        var (backend, device) = Panel(V.InfoReply(2, 1, 1, 800, 480)); // model code 1: no table entry
+        var reply = V.InfoReply(2, 1, 0, 800, 480);
+        reply[at] = value;
+        var (backend, device) = Panel(reply);
         var start = BeadaPanelSession.Start(backend, PanelId, 100, backend.Clock, CancellationToken.None);
         Assert.Equal(UsbStatus.NotSupported, start.Status);
         Assert.Null(start.Session);
         Assert.Equal(2, device.Transfers.Length); // the query and its reply, nothing after
+        Assert.Equal(0, device.OpenHandles);
+    }
+
+    [Fact]
+    public void An_unlisted_model_starts_on_the_video_path()
+    {
+        var reply = V.InfoReply(2, 1, 1, 480, 320); // model code 1: no table entry, so the reported size on video
+        var (backend, device) = Panel(reply);
+        var session = Started(backend);
+        Assert.Equal((480, 320), (session.Width, session.Height));
+        var frame = Frame(session.FrameLength, 0x12);
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
+        session.Stop();
+        Assert.Equal(V.StartMediaStream480x320, device.Transfers[4].Data);
+        Assert.Equal(frame, device.Transfers[5].Data);
         Assert.Equal(0, device.OpenHandles);
     }
 
@@ -294,9 +315,28 @@ public class BeadaPanelSessionTests
     {
         var (backend, _) = Panel(V.InfoReply(2, 1, 1, 800, 480));
         var identity = BeadaPanelSession.Identify(backend, PanelId);
-        Assert.Equal(UsbStatus.NotSupported, identity.Status);
-        Assert.Equal(BeadaPanelInfoError.UnknownModel, identity.Error);
+        Assert.Equal(UsbStatus.Ok, identity.Status);
+        Assert.Equal(BeadaPanelInfoError.None, identity.Error);
         Assert.Equal(1, identity.ModelCode);
+        Assert.Equal("code-1", identity.Info!.Model.Id);
+        Assert.Equal((800, 480), (identity.Info.Width, identity.Info.Height));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(27)]
+    [InlineData(255)]
+    public void The_driver_probes_an_unlisted_model_as_its_own_at_its_reported_size(byte modelCode)
+    {
+        var (backend, _) = Panel(V.InfoReply(2, 4, modelCode, 480, 320, serial: "934072005C"));
+        var driver = new BeadaPanelDriver(backend, backend.Clock);
+
+        var probe = driver.Probe(new InfoPanel.Panels.Sdk.PanelCandidate(PanelId.VendorId, PanelId.ProductId, PanelId.Bus, PanelId.Address, PanelId.PortPath), CancellationToken.None);
+
+        Assert.True(probe.Mine);
+        Assert.Equal(InfoPanel.Panels.Sdk.PanelDeviceStatus.Ok, probe.Status);
+        Assert.Equal(new InfoPanel.Panels.Sdk.PanelIdentity($"code-{modelCode}", 480, 320, "934072005C", "258"), probe.Identity);
     }
 
     [Theory]
@@ -341,10 +381,12 @@ public class BeadaPanelSessionTests
         Assert.Equal(BeadaPanelInfoError.Short, identity.Error);
     }
 
-    [Fact]
-    public void A_reply_with_no_size_isnt_taken()
+    [Theory]
+    [InlineData(3)] // listed (model 3, 320 × 480): a reported 0 is refused before any framebuffer stands in for it
+    [InlineData(27)] // unlisted: the reported size, 0 wide
+    public void A_reply_with_no_size_isnt_taken(byte modelCode)
     {
-        var (backend, device) = Panel(V.InfoReply(2, 0, 3, 0, 320)); // platform 0: the reported size, 0 wide
+        var (backend, device) = Panel(V.InfoReply(2, 0, modelCode, 0, 320)); // platform 0, 0 wide
         var start = BeadaPanelSession.Start(backend, PanelId, 100, backend.Clock, CancellationToken.None);
         Assert.Equal(UsbStatus.NotSupported, start.Status);
         Assert.Equal(2, device.Transfers.Length);
@@ -463,6 +505,265 @@ public class BeadaPanelSessionTests
         Assert.Equal(300, cancelledAt);
         Assert.True(backend.Clock.NowMs - cancelledAt <= BeadaPanelSession.ScreenOffBound.TotalMilliseconds);
         Assert.Equal(0, device.OpenHandles);
+    }
+
+    // Issue 187: write-through for every model in the table, the frame turned into a framebuffer that is the reported
+    // size turned, platforms 1 and 2 as they were.
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void A_listed_model_off_the_imx6_streams_write_through_and_its_frames_as_written(byte platform)
+    {
+        var reply = V.InfoReply(2, platform, 0, 800, 480); // model 5, 800 × 480 as reported
+        var (backend, device) = Panel(reply);
+
+        var session = Started(backend, brightness: 50); // the raw stream (the start without an encoding)
+        var frame = Frame(session.FrameLength, 0x21);
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
+        session.Stop();
+
+        AssertTranscript(
+        [
+            new(300, 0x02, V.GetPanelInfo),
+            new(300, 0x82, reply),
+            new(300, 0x02, V.PanelLinkReset),
+            new(1300, 0x02, V.SetBacklight(50)),
+            new(1300, 0x01, V.StartMediaStream800x480),
+            new(1300, 0x01, frame),
+            new(1300, 0x02, V.SetBacklight(0)),
+            new(1300, 0x01, new byte[800 * 480 * 2]),
+            new(1300, 0x01, V.EndMediaStream),
+        ], device.Transfers);
+    }
+
+    [Fact]
+    public void A_model_3_reporting_480_by_320_off_the_imx6_is_drawn_at_480_by_320_and_written_turned_into_its_framebuffer()
+    {
+        var (backend, device) = Panel(V.InfoReply(2, 4, 3, 480, 320));
+        var events = new List<LogEvent>();
+
+        var start = BeadaPanelSession.Start(backend, PanelId, 100, PanelEncoding.Raw, backend.Clock, CancellationToken.None, logger: Logger(events));
+        var session = start.Session!;
+        Assert.Equal((480, 320), (session.Width, session.Height));
+        Assert.Equal(480 * 320 * 2, session.FrameLength);
+
+        // Four distinct corners on a uniform frame.
+        const int w = 480, h = 320;
+        var frame = new byte[w * h * 2];
+        Array.Fill(frame, (byte)0x08);
+        SetPixel(frame, w, 0, 0, 0x1111);         // top-left
+        SetPixel(frame, w, w - 1, 0, 0x2222);     // top-right
+        SetPixel(frame, w, 0, h - 1, 0x3333);     // bottom-left
+        SetPixel(frame, w, w - 1, h - 1, 0x4444); // bottom-right
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
+        session.Stop();
+
+        Assert.Equal(V.StartMediaStream320x480, device.Transfers[4].Data);
+        var written = device.Transfers[5].Data;
+        Assert.Equal(frame.Length, written.Length);
+        // The framebuffer is 320 × 480: its pixel (x', y') is the frame's (y', 319 - x').
+        Assert.Equal(0x1111, PixelOf(written, h, h - 1, 0));     // the frame's top-left at the framebuffer's top-right
+        Assert.Equal(0x3333, PixelOf(written, h, 0, 0));         // its bottom-left at the top-left
+        Assert.Equal(0x2222, PixelOf(written, h, h - 1, w - 1)); // its top-right at the bottom-right
+        Assert.Equal(0x4444, PixelOf(written, h, 0, w - 1));     // its bottom-right at the bottom-left
+        Assert.Equal(frame, Unturned(written, w, h));
+        // The stop's black frame is the framebuffer's length, zeros in either layout.
+        Assert.Equal(new byte[frame.Length], device.Transfers[^2].Data);
+
+        var line = Assert.Single(events).RenderMessage();
+        Assert.Contains("write-through", line);
+        Assert.Contains("320 x 480 framebuffer", line);
+        Assert.Contains("turned", line);
+    }
+
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(1, 2)]
+    public void A_model_3_on_platforms_1_and_2_is_its_framebuffers_size_and_frames_go_as_written(byte panelLink, byte platform)
+    {
+        var (backend, device) = Panel(V.InfoReply(panelLink, platform, 3, 480, 320));
+
+        var session = Started(backend);
+        Assert.Equal((320, 480), (session.Width, session.Height));
+        var frame = Frame(session.FrameLength, 0x31);
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
+        session.Stop();
+
+        Assert.Equal(panelLink == 1 ? V.LegacyCommand1_320x480 : V.StartMediaStream320x480, device.Transfers[4].Data);
+        Assert.Equal(frame, device.Transfers[5].Data);
+    }
+
+    [Fact]
+    public void A_turned_panels_written_bytes_unturned_are_the_frame_the_video_path_wrote_before()
+    {
+        // A BeadaPanel 8 on a T113, raw: 1920 × 480 reported, 480 × 1920 framebuffer. Before, its frames went as written
+        // on the video path; now each is turned into the framebuffer, and turned back it is the same frame.
+        var (backend, device) = Panel(V.InfoReply(2, 5, 21, 1920, 480));
+        var session = Started(backend);
+        Assert.Equal((1920, 480), (session.Width, session.Height));
+        var one = new byte[session.FrameLength];
+        new Random(8).NextBytes(one);
+        var two = new byte[session.FrameLength];
+        new Random(9).NextBytes(two);
+
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(one));
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(two));
+        session.Stop();
+
+        Assert.Equal(V.StartMediaStream480x1920, device.Transfers[4].Data);
+        Assert.Equal(one, Unturned(device.Transfers[5].Data, 1920, 480));
+        Assert.Equal(two, Unturned(device.Transfers[6].Data, 1920, 480));
+        Assert.NotEqual(one, device.Transfers[5].Data);
+    }
+
+    // A listed model off platforms 1 and 2 reporting a size that is neither its framebuffer's nor that size turned gets no
+    // write-through at all (fix round 2: raw no longer falls back to the framebuffer's size, so raw, JPEG and the probe
+    // agree): model 5 (code 0, 800 × 480) on a V3S reporting 1024 × 600, and a BeadaPanel 8 (code 21, 480 × 1920) on a
+    // T113 reporting 1280 × 480.
+    public static TheoryData<byte, byte, ushort, ushort, string> OddSizes => new()
+    {
+        { 4, 0, 1024, 600, "5" },
+        { 5, 21, 1280, 480, "8" },
+    };
+
+    private static byte[] OddStart(ushort resX) => resX == 1024 ? V.StartMediaStream1024x600 : V.StartMediaStream1280x480;
+
+    [Theory]
+    [MemberData(nameof(OddSizes))]
+    public void A_listed_model_reporting_an_odd_size_streams_raw_on_video_at_the_reported_size_as_before_and_says_so_once(byte platform, byte modelCode, ushort resX, ushort resY, string id)
+    {
+        var (backend, device) = Panel(V.InfoReply(2, platform, modelCode, resX, resY));
+        var events = new List<LogEvent>();
+
+        var start = BeadaPanelSession.Start(backend, PanelId, 100, PanelEncoding.Raw, backend.Clock, CancellationToken.None, logger: Logger(events));
+        var session = start.Session!;
+        Assert.False(session.Jpeg);
+        Assert.Equal((resX, resY), (session.Width, session.Height));
+        Assert.Equal(resX * resY * 2, session.FrameLength);
+        var one = Frame(session.FrameLength, 0x71);
+        var two = Frame(session.FrameLength, 0x72);
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(one));
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(two));
+        session.Stop();
+
+        // The base's video start tag at the reported size, and the frames as written.
+        Assert.Equal(OddStart(resX), device.Transfers[4].Data);
+        Assert.Equal(one, device.Transfers[5].Data);
+        Assert.Equal(two, device.Transfers[6].Data);
+        Assert.Equal(new byte[resX * resY * 2], device.Transfers[^2].Data);
+        Assert.Equal(V.EndMediaStream, device.Transfers[^1].Data);
+        var line = Assert.Single(events).RenderMessage();
+        Assert.Contains($"video, {resX} x {resY} as reported", line);
+        Assert.Contains($"doesn't match model {id}'s table entry", line);
+        Assert.Contains("write-through is off", line);
+    }
+
+    [Theory]
+    [MemberData(nameof(OddSizes))]
+    public void A_listed_model_reporting_an_odd_size_streams_jpeg_at_the_reported_size_as_before_and_says_so_once(byte platform, byte modelCode, ushort resX, ushort resY, string id)
+    {
+        var (backend, device) = Panel(V.InfoReply(2, platform, modelCode, resX, resY));
+        var events = new List<LogEvent>();
+
+        var start = BeadaPanelSession.Start(backend, PanelId, 100, PanelEncoding.Jpeg, backend.Clock, CancellationToken.None, logger: Logger(events));
+        var session = start.Session!;
+        Assert.True(session.Jpeg);
+        Assert.Equal((resX, resY), (session.Width, session.Height));
+        var frame = PanelJpeg.Black(session.Width, session.Height, BeadaPanelProtocol.JpegQuality);
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
+        Assert.Equal(UsbStatus.Ok, session.WriteFrame(frame));
+        session.Stop();
+
+        using (var black = SkiaSharp.SKBitmap.Decode(device.Transfers[^2].Data))
+            Assert.Equal((resX, resY), (black.Width, black.Height));
+        var line = Assert.Single(events).RenderMessage();
+        Assert.Contains($"JPEG, {resX} x {resY}", line);
+        Assert.Contains($"doesn't match model {id}'s table entry", line);
+        Assert.Contains("write-through is off", line);
+    }
+
+    [Theory]
+    [MemberData(nameof(OddSizes))]
+    public void The_driver_probes_a_listed_model_reporting_an_odd_size_at_its_reported_size_as_before(byte platform, byte modelCode, ushort resX, ushort resY, string id)
+    {
+        var (backend, _) = Panel(V.InfoReply(2, platform, modelCode, resX, resY, serial: "934072005C"));
+        var driver = new BeadaPanelDriver(backend, backend.Clock);
+
+        var probe = driver.Probe(new InfoPanel.Panels.Sdk.PanelCandidate(PanelId.VendorId, PanelId.ProductId, PanelId.Bus, PanelId.Address, PanelId.PortPath), CancellationToken.None);
+
+        Assert.True(probe.Mine);
+        Assert.Equal(new InfoPanel.Panels.Sdk.PanelIdentity(id, resX, resY, "934072005C", "258"), probe.Identity);
+    }
+
+    [Fact]
+    public void A_video_session_says_so_once()
+    {
+        var (backend, _) = Panel(V.InfoReply(2, 4, 27, 480, 320));
+        var events = new List<LogEvent>();
+        var start = BeadaPanelSession.Start(backend, PanelId, 100, PanelEncoding.Raw, backend.Clock, CancellationToken.None, logger: Logger(events));
+        start.Session!.Stop();
+        var line = Assert.Single(events).RenderMessage();
+        Assert.Contains("video", line);
+        Assert.Contains("480 x 320", line);
+    }
+
+    private static Serilog.ILogger Logger(List<LogEvent> events) =>
+        new Serilog.LoggerConfiguration().MinimumLevel.Verbose().WriteTo.Sink(new CollectingSink(events)).CreateLogger();
+
+    private sealed class CollectingSink(List<LogEvent> events) : Serilog.Core.ILogEventSink
+    {
+        public void Emit(LogEvent logEvent)
+        {
+            lock (events)
+                events.Add(logEvent);
+        }
+    }
+
+    private static void SetPixel(byte[] frame, int width, int x, int y, ushort word) =>
+        (frame[(y * width + x) * 2], frame[(y * width + x) * 2 + 1]) = ((byte)word, (byte)(word >> 8));
+
+    private static ushort PixelOf(byte[] frame, int width, int x, int y) =>
+        (ushort)(frame[(y * width + x) * 2] | frame[(y * width + x) * 2 + 1] << 8);
+
+    /// <summary>
+    /// A framebuffer turned back into the <paramref name="width"/> × <paramref name="height"/> frame it was turned from,
+    /// worked from the convention alone: frame pixel (x, y) is framebuffer pixel (height - 1 - y, x), the framebuffer
+    /// <paramref name="height"/> wide.
+    /// </summary>
+    internal static byte[] Unturned(byte[] framebuffer, int width, int height)
+    {
+        var frame = new byte[framebuffer.Length];
+        for (var y = 0; y < height; y++)
+        for (var x = 0; x < width; x++)
+        {
+            var from = (x * height + (height - 1 - y)) * 2;
+            var to = (y * width + x) * 2;
+            frame[to] = framebuffer[from];
+            frame[to + 1] = framebuffer[from + 1];
+        }
+        return frame;
+    }
+
+    /// <summary>
+    /// A <paramref name="width"/> × <paramref name="height"/> frame turned a quarter clockwise into its framebuffer, worked
+    /// from the convention alone: framebuffer pixel (x', y') is frame pixel (y', height - 1 - x').
+    /// </summary>
+    internal static byte[] Turned(byte[] frame, int width, int height)
+    {
+        var framebuffer = new byte[frame.Length];
+        for (var y2 = 0; y2 < width; y2++)
+        for (var x2 = 0; x2 < height; x2++)
+        {
+            var from = ((height - 1 - x2) * width + y2) * 2;
+            var to = (y2 * height + x2) * 2;
+            framebuffer[to] = frame[from];
+            framebuffer[to + 1] = frame[from + 1];
+        }
+        return framebuffer;
     }
 
     private static void AssertTranscript(FakeTransfer[] expected, FakeTransfer[] actual)

@@ -252,14 +252,25 @@ public sealed class PreviewParityTests : IAsyncLifetime
         runner.RequestStop();
         await runner.Ended;
 
-        // The socket's frame, decoded premultiplied (the form the render loop hands sinks), through the panel's transform.
+        // The socket's frame, decoded premultiplied (the form the render loop hands sinks), through the panel's transform:
+        // the picture the panel shows. A BeadaPanel 8's raw stream is write-through into its 480 × 1920 framebuffer, so the
+        // device's bytes are that picture turned a quarter clockwise into it (framebuffer pixel (x', y') is the picture's
+        // (y', 479 - x')).
         using var decoded = SKBitmap.Decode(png.ToArray(), new SKImageInfo(1920, 480, SKColorType.Rgba8888, SKAlphaType.Premul));
-        var expected = new byte[InfoPanel.Panels.PanelTransform.TargetLength(1920, 480, InfoPanel.Panels.PanelPixelFormat.Rgb565Le)];
+        var picture = new byte[InfoPanel.Panels.PanelTransform.TargetLength(1920, 480, InfoPanel.Panels.PanelPixelFormat.Rgb565Le)];
         using (var pixmap = decoded.PeekPixels())
-            InfoPanel.Panels.PanelTransform.Render(pixmap, expected, 1920, 480, InfoPanel.Panels.PanelRotation.None, InfoPanel.Panels.PanelPixelFormat.Rgb565Le);
+            InfoPanel.Panels.PanelTransform.Render(pixmap, picture, 1920, 480, InfoPanel.Panels.PanelRotation.None, InfoPanel.Panels.PanelPixelFormat.Rgb565Le);
+        var expected = new byte[picture.Length];
+        for (var y2 = 0; y2 < 1920; y2++)
+        for (var x2 = 0; x2 < 480; x2++)
+        {
+            var from = ((479 - x2) * 1920 + y2) * 2;
+            var to = (y2 * 480 + x2) * 2;
+            (expected[to], expected[to + 1]) = (picture[from], picture[from + 1]);
+        }
         var firstDifference = expected.AsSpan().CommonPrefixLength(panelBytes);
         Assert.True(firstDifference == expected.Length,
-            $"the panel's bytes differ from byte {firstDifference} (pixel {firstDifference / 2 % 1920}, {firstDifference / 2 / 1920})");
+            $"the panel's bytes differ from byte {firstDifference} (framebuffer pixel {firstDifference / 2 % 480}, {firstDifference / 2 / 480})");
     }
 
     [Fact]

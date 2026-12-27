@@ -10,8 +10,9 @@ namespace InfoPanel.Panels.BeadaPanel;
 
 /// <summary>
 /// BeadaPanel as a panel driver, built into the engine: an adapter over <see cref="BeadaPanelSession"/>, whose protocol
-/// it leaves as it is. Its probe is the info query (<see cref="BeadaPanelSession.Identify"/>): a panel reporting a model
-/// the table doesn't hold is not its own; its sessions are <see cref="BeadaPanelSession.Start"/>'s, raw or JPEG as the
+/// it leaves as it is. Its probe is the info query (<see cref="BeadaPanelSession.Identify"/>): every panel whose reply
+/// parses is its own, a model the table doesn't hold too (<c>code-{n}</c>, on the video path at the size it reports);
+/// its sessions are <see cref="BeadaPanelSession.Start"/>'s, raw or JPEG as the
 /// format asked for and the panel say, and their stop is the screen-off within its bound.
 /// </summary>
 public sealed class BeadaPanelDriver(IUsbBackend backend, TimeProvider time) : IPanelDriver, IDetectsPanels
@@ -35,8 +36,6 @@ public sealed class BeadaPanelDriver(IUsbBackend backend, TimeProvider time) : I
         var identity = BeadaPanelSession.Identify(backend, UsbOf(device));
         if (identity.Status != UsbStatus.Ok || identity.Info is not { } info)
         {
-            if (identity.Error == BeadaPanelInfoError.UnknownModel)
-                return new PanelProbe(false, null, PanelDeviceStatus.Ok, $"a BeadaPanel reporting model code {identity.ModelCode}, which InfoPanel doesn't know");
             var status = StatusOf(identity.Status);
             return new PanelProbe(false, null, status == PanelDeviceStatus.Ok ? PanelDeviceStatus.Io : status,
                 $"{identity.Status}{(identity.Error == BeadaPanelInfoError.None ? "" : $", {identity.Error}")}");

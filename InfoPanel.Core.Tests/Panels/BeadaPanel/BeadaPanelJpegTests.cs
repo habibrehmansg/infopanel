@@ -21,11 +21,17 @@ public class BeadaPanelJpegTests
     /// <summary>The manual's JPEG start tag, worked by hand (and with an independent script): <c>79 d6</c> on the wire.</summary>
     private static byte[] JpegStart => V.PanelLink(5, "image/jpeg", 0x79, 0xD6);
 
-    /// <summary>The existing raw stream's start tag for a 1920 × 480 panel that reports its size (checksum by an independent script).</summary>
-    private static byte[] RawStart1920x480 => V.PanelLink(5, "video/x-raw, format=RGB16, width=1920, height=480, framerate=0/1", 0xD3, 0xD7);
+    /// <summary>
+    /// The raw stream's start tag for a BeadaPanel 8: write-through at its 480 × 1920 framebuffer, every model in the table
+    /// streaming write-through whatever its platform (issue 187).
+    /// </summary>
+    private static byte[] RawStart => V.StartMediaStream480x1920;
 
     /// <summary>A BeadaPanel 8 as seen: PanelLink 2, platform 5 (T113), model code 21, 1920 × 480.</summary>
     private static byte[] T113Reply => V.InfoReply(2, 5, 21, 1920, 480, serial: "934072005c");
+
+    /// <summary>The raw start tag the session itself sends to <see cref="T113Reply"/>'s panel.</summary>
+    private static byte[] SessionsRawStart => BeadaPanelProtocol.StartStream(BeadaPanelInfo.Parse(T113Reply, out _, out _)!);
 
     private static (FakeUsbBackend Backend, FakeUsbDevice Device) Panel(byte[] reply)
     {
@@ -151,8 +157,11 @@ public class BeadaPanelJpegTests
         var (backend, device) = Panel(T113Reply);
         var session = Started(backend, PanelEncoding.Raw);
         Assert.False(session.Jpeg);
+        Assert.Equal((1920, 480), (session.Width, session.Height));
+        // Not uniform, so a turn shows: each pixel its own word.
         var frame = new byte[session.FrameLength];
-        Array.Fill(frame, (byte)0x5A);
+        for (var i = 0; i < frame.Length; i += 2)
+            (frame[i], frame[i + 1]) = ((byte)(i / 2), (byte)(i / 2 >> 8 ^ 0x5A));
         session.WriteFrame(frame);
         session.Stop();
 
@@ -162,11 +171,13 @@ public class BeadaPanelJpegTests
         u.WriteFrame(frame);
         u.Stop();
 
+        // Write-through at the 480 × 1920 framebuffer, the 1920 × 480 frame turned into it.
         AssertTranscript(
             [(300, 0x02, V.GetPanelInfo), (300, 0x82, T113Reply), (300, 0x02, V.PanelLinkReset), (1300, 0x02, V.SetBacklight(50)),
-             (1300, 0x01, RawStart1920x480), (1300, 0x01, frame), (1300, 0x02, V.SetBacklight(0)), (1300, 0x01, new byte[1920 * 480 * 2]),
+             (1300, 0x01, RawStart), (1300, 0x01, BeadaPanelSessionTests.Turned(frame, 1920, 480)), (1300, 0x02, V.SetBacklight(0)), (1300, 0x01, new byte[1920 * 480 * 2]),
              (1300, 0x01, V.EndMediaStream)],
             device.Transfers);
+        Assert.Equal(frame, BeadaPanelSessionTests.Unturned(device.Transfers[5].Data, 1920, 480));
         AssertTranscript([.. deviceU.Transfers.Select(x => (x.AtMs, x.Endpoint, x.Data))], device.Transfers);
     }
 
@@ -180,8 +191,8 @@ public class BeadaPanelJpegTests
         Assert.False(session.Jpeg);
         session.Stop();
 
-        var rawStart = V.PanelLink(5, "video/x-raw, format=RGB16, width=800, height=480, framerate=0/1", 0xC9, 0x16);
-        Assert.Equal(rawStart, device.Transfers[4].Data);
+        // Raw is write-through for a model in the table, whatever its platform (issue 187): the 4C's 800 × 480.
+        Assert.Equal(V.StartMediaStream800x480, device.Transfers[4].Data);
         Assert.DoesNotContain(device.Transfers, x => x.Data.AsSpan().SequenceEqual(JpegStart));
         Assert.Equal(new byte[800 * 480 * 2], device.Transfers[^2].Data);
     }
@@ -211,7 +222,7 @@ public class BeadaPanelJpegTests
         session.Stop();
         // The refused tag, then the start's own recovery (the reset, 1000 ms, the backlight), then the raw stream.
         AssertTranscript(
-            [(1300, 0x01, JpegStart), (1300, 0x02, V.PanelLinkReset), (2300, 0x02, V.SetBacklight(50)), (2300, 0x01, RawStart1920x480),
+            [(1300, 0x01, JpegStart), (1300, 0x02, V.PanelLinkReset), (2300, 0x02, V.SetBacklight(50)), (2300, 0x01, RawStart),
              (2300, 0x01, frame), (2300, 0x02, V.SetBacklight(0)), (2300, 0x01, new byte[1920 * 480 * 2]), (2300, 0x01, V.EndMediaStream)],
             device.Transfers[4..]);
     }
@@ -267,7 +278,7 @@ public class BeadaPanelJpegTests
         Assert.Equal(UsbStatus.Timeout, start.Status);
         Assert.Equal("the reset after the JPEG start wasn't taken (Timeout)", start.Message);
         Assert.Equal([UsbStatus.Timeout], refusals); // the refusal is told, though the start failed
-        Assert.DoesNotContain(device.Transfers, x => x.Data.AsSpan().SequenceEqual(RawStart1920x480));
+        Assert.DoesNotContain(device.Transfers, x => x.Data.AsSpan().SequenceEqual(SessionsRawStart));
         Assert.Equal(0, device.OpenHandles);
     }
 
@@ -310,7 +321,7 @@ public class BeadaPanelJpegTests
 
         Assert.Null(start.Session);
         Assert.Equal(UsbStatus.NoDevice, start.Status);
-        Assert.DoesNotContain(device.Transfers, x => x.Data.AsSpan().SequenceEqual(RawStart1920x480));
+        Assert.DoesNotContain(device.Transfers, x => x.Data.AsSpan().SequenceEqual(SessionsRawStart));
         Assert.Equal(0, device.OpenHandles);
     }
 

@@ -85,11 +85,243 @@ public class BeadaPanelProtocolTests
         Assert.Equal(V.LegacyCommand1_800x480, BeadaPanelProtocol.StartStream(platform2));
         Assert.Equal(V.LegacyCommand2, BeadaPanelProtocol.EndStream(platform2));
 
-        var reported = Parse(V.InfoReply(panelLink: 2, platform: 0, modelCode: 3, resX: 480, resY: 320));
+        // A model the table doesn't list (code 27) streams the reported size, on video (issue 187: model 3, listed, no longer does).
+        var reported = Parse(V.InfoReply(panelLink: 2, platform: 0, modelCode: 27, resX: 480, resY: 320));
         Assert.False(reported.WriteThrough);
         Assert.Equal((480, 320), (reported.Width, reported.Height));
         Assert.Equal(V.Reported480x320, BeadaPanelProtocol.FormatString(reported));
         Assert.Equal(V.StartMediaStream480x320, BeadaPanelProtocol.StartStream(reported));
+    }
+
+    [Theory]
+    [InlineData(0)] // not in Status-Link's table
+    [InlineData(3)]
+    [InlineData(4)] // V3S
+    [InlineData(5)] // T113
+    [InlineData(6)] // a platform the manual doesn't list
+    public void A_listed_model_streams_write_through_at_its_size_whatever_its_platform(byte platform)
+    {
+        // Issue 187, the reporter's first test: model 5 (code 0), its 800 × 480 reported as it is.
+        var info = Parse(V.InfoReply(panelLink: 2, platform, modelCode: 0, resX: 800, resY: 480));
+        Assert.True(info.WriteThrough);
+        Assert.False(info.Turned);
+        Assert.Equal((800, 480), (info.Width, info.Height));
+        Assert.Equal(V.WriteThrough800x480, BeadaPanelProtocol.FormatString(info));
+        Assert.Equal(V.StartMediaStream800x480, BeadaPanelProtocol.StartStream(info));
+
+        var legacy = Parse(V.InfoReply(panelLink: 1, platform, modelCode: 0, resX: 800, resY: 480));
+        Assert.Equal(V.LegacyCommand1_800x480, BeadaPanelProtocol.StartStream(legacy));
+    }
+
+    [Theory]
+    [InlineData(1)] // Model7: in the enum, not in the table (BeadaPanelModelType.cs:12)
+    [InlineData(5)]
+    [InlineData(27)]
+    [InlineData(255)]
+    public void An_unlisted_model_code_is_driven_on_video_at_the_reported_size(byte modelCode)
+    {
+        // Issue 187, the reporter's second test: parsed, not refused; its id the code in decimal.
+        var info = BeadaPanelInfo.Parse(V.InfoReply(2, 4, modelCode, 480, 320), out var error, out var code);
+        Assert.Equal(BeadaPanelInfoError.None, error);
+        Assert.Equal(modelCode, code);
+        Assert.NotNull(info);
+        Assert.Equal($"code-{modelCode}", info.Model.Id);
+        Assert.Equal(modelCode, info.Model.Code);
+        Assert.False(info.Model.Listed);
+        Assert.False(info.WriteThrough);
+        Assert.False(info.Turned);
+        Assert.Equal((480, 320), (info.Width, info.Height));
+        Assert.Equal(V.Reported480x320, BeadaPanelProtocol.FormatString(info));
+        Assert.Equal(V.StartMediaStream480x320, BeadaPanelProtocol.StartStream(info));
+
+        // Platforms 1 and 2 too: the table is the boundary, not the platform.
+        var imx6 = Parse(V.InfoReply(1, 1, modelCode, 480, 320));
+        Assert.False(imx6.WriteThrough);
+        Assert.Equal(V.LegacyCommand1_480x320, BeadaPanelProtocol.StartStream(imx6));
+    }
+
+    [Theory]
+    [InlineData(0, 320)]
+    [InlineData(480, 0)]
+    [InlineData(16385, 320)]
+    [InlineData(480, 16385)]
+    [InlineData(65535, 65535)]
+    public void An_unlisted_model_reporting_no_size_or_one_over_16384_is_refused(ushort resX, ushort resY)
+    {
+        Assert.Null(BeadaPanelInfo.Parse(V.InfoReply(2, 4, 27, resX, resY), out var error, out var code));
+        Assert.Equal(BeadaPanelInfoError.NoSize, error);
+        Assert.Equal(27, code);
+    }
+
+    [Theory]
+    [InlineData(0, 3, 0, 320)]
+    [InlineData(4, 3, 480, 0)]
+    [InlineData(4, 0, 0, 480)]
+    [InlineData(5, 21, 0, 0)]
+    [InlineData(6, 17, 0, 480)]
+    public void A_listed_model_reporting_no_size_off_the_imx6_is_refused(byte platform, byte modelCode, ushort resX, ushort resY)
+    {
+        // As before write-through on every platform: a reported 0 is refused, the framebuffer never standing in for it.
+        Assert.Null(BeadaPanelInfo.Parse(V.InfoReply(2, platform, modelCode, resX, resY), out var error, out var code));
+        Assert.Equal(BeadaPanelInfoError.NoSize, error);
+        Assert.Equal(modelCode, code);
+    }
+
+    [Theory]
+    [InlineData(1, 0, 0)]
+    [InlineData(2, 0, 320)]
+    [InlineData(1, 480, 0)]
+    public void A_listed_model_on_platforms_1_and_2_reporting_no_size_keeps_its_framebuffers_size(byte platform, ushort resX, ushort resY)
+    {
+        // The i.MX6 panels as in 1.x: the framebuffer's size whatever is reported, on either path.
+        var info = Parse(V.InfoReply(2, platform, 3, resX, resY));
+        Assert.Equal((320, 480), (info.Width, info.Height));
+        Assert.Equal("JPEG, 320 x 480", BeadaPanelProtocol.Describe(info, jpeg: true));
+        Assert.Equal(V.StartMediaStream320x480, BeadaPanelProtocol.StartStream(info));
+    }
+
+    [Fact]
+    public void An_unlisted_model_reporting_16384_either_way_is_taken()
+    {
+        var info = Parse(V.InfoReply(2, 4, 27, 16384, 16384));
+        Assert.Equal((16384, 16384), (info.Width, info.Height));
+    }
+
+    [Theory]
+    [InlineData(2, V.WriteThrough320x480)]
+    [InlineData(1, V.WriteThrough320x480)]
+    public void A_model_3_reporting_its_framebuffer_turned_off_the_imx6_is_its_reported_size_and_turned(byte panelLink, string format)
+    {
+        // Issue 187, the reporter's third test, on platform 4: the reported 480 × 320, the framebuffer 320 × 480.
+        var info = Parse(V.InfoReply(panelLink, platform: 4, modelCode: 3, resX: 480, resY: 320));
+        Assert.True(info.WriteThrough);
+        Assert.True(info.Turned);
+        Assert.Equal((480, 320), (info.Width, info.Height));
+        Assert.Equal((320, 480), (info.FramebufferWidth, info.FramebufferHeight));
+        Assert.Equal(format, BeadaPanelProtocol.FormatString(info));
+        Assert.Equal(panelLink == 1 ? V.LegacyCommand1_320x480 : V.StartMediaStream320x480, BeadaPanelProtocol.StartStream(info));
+    }
+
+    [Theory]
+    [InlineData(2, 1)]
+    [InlineData(1, 2)]
+    public void A_model_3_on_platforms_1_and_2_keeps_the_framebuffers_size_unturned(byte panelLink, byte platform)
+    {
+        // The i.MX6 panels keep 1.x's rule for now: the framebuffer's size and orientation, whatever is reported.
+        var info = Parse(V.InfoReply(panelLink, platform, modelCode: 3, resX: 480, resY: 320));
+        Assert.True(info.WriteThrough);
+        Assert.False(info.Turned);
+        Assert.Equal((320, 480), (info.Width, info.Height));
+        Assert.Equal(panelLink == 1 ? V.LegacyCommand1_320x480 : V.StartMediaStream320x480, BeadaPanelProtocol.StartStream(info));
+    }
+
+    [Fact]
+    public void A_listed_model_reporting_neither_its_size_nor_its_turn_off_the_imx6_is_driven_on_video_at_the_reported_size_as_before()
+    {
+        // Model 5 (code 0) on a V3S reporting 1024 × 600: no write-through at all, so raw, JPEG and the size the panel
+        // answers all agree on the reported 1024 × 600, as before write-through (fix round 2: no longer the
+        // framebuffer's 800 × 480 on raw).
+        var info = Parse(V.InfoReply(2, 4, 0, 1024, 600));
+        Assert.True(info.Model.Listed);
+        Assert.True(info.OddSize);
+        Assert.False(info.WriteThrough);
+        Assert.False(info.Turned);
+        Assert.Equal((1024, 600), (info.Width, info.Height));
+        Assert.Equal(V.Reported1024x600, BeadaPanelProtocol.FormatString(info));
+        Assert.Equal(V.StartMediaStream1024x600, BeadaPanelProtocol.StartStream(info));
+        Assert.Equal(V.LegacyCommand1_1024x600, BeadaPanelProtocol.StartStream(Parse(V.InfoReply(1, 4, 0, 1024, 600))));
+        Assert.StartsWith("JPEG, 1024 x 600; the reported size doesn't match model 5's table entry (800 x 480)", BeadaPanelProtocol.Describe(info, jpeg: true));
+        Assert.StartsWith("video, 1024 x 600 as reported; the reported size doesn't match", BeadaPanelProtocol.Describe(info, jpeg: false));
+
+        // A BeadaPanel 8 (code 21, 480 × 1920) on a T113 reporting 1280 × 480: the same.
+        var eight = Parse(V.InfoReply(2, 5, 21, 1280, 480));
+        Assert.True(eight.OddSize);
+        Assert.False(eight.WriteThrough);
+        Assert.Equal((1280, 480), (eight.Width, eight.Height));
+        Assert.Equal(V.StartMediaStream1280x480, BeadaPanelProtocol.StartStream(eight));
+
+        Assert.False(Parse(V.InfoReply(2, 4, 0, 800, 480)).OddSize);
+        Assert.False(Parse(V.InfoReply(2, 4, 3, 480, 320)).OddSize);
+        Assert.False(Parse(V.InfoReply(2, 1, 0, 1024, 600)).OddSize); // platforms 1 and 2 keep the table's size
+    }
+
+    [Theory]
+    [InlineData(16385, 600)]
+    [InlineData(1024, 16385)]
+    public void A_listed_model_reporting_an_odd_size_over_16384_is_refused(ushort resX, ushort resY)
+    {
+        // On the video path at the reported size, so within the API's cap on a model's size, as an unlisted model is.
+        Assert.Null(BeadaPanelInfo.Parse(V.InfoReply(2, 4, 0, resX, resY), out var error, out _));
+        Assert.Equal(BeadaPanelInfoError.NoSize, error);
+    }
+
+    [Fact]
+    public void A_square_framebuffer_is_never_turned()
+    {
+        // Model 2 (code 17) is 480 × 480: its size and its turn are the same.
+        var info = Parse(V.InfoReply(2, 4, 17, 480, 480));
+        Assert.True(info.WriteThrough);
+        Assert.False(info.Turned);
+        Assert.False(info.OddSize);
+    }
+
+    [Fact]
+    public void The_turn_puts_every_pixel_of_a_3_by_2_frame_where_the_convention_says()
+    {
+        // A 3 × 2 frame, pixel (x, y) the RGB565 word whose low byte is yx and whose high byte differs for every pixel
+        // too, little-endian, so a turn that moved one byte of a pixel without the other shows. Turned a quarter
+        // clockwise into a 2 × 3 framebuffer, pixel (x', y') is the frame's (y', 1 - x'): its first row is the frame's
+        // left column read upwards.
+        ushort[] frame = [0x1A00, 0x2B01, 0x3C02, 0x4D10, 0x5E11, 0x6F12];
+        ushort[] expected = [0x4D10, 0x1A00, 0x5E11, 0x2B01, 0x6F12, 0x3C02];
+        var framebuffer = new byte[12];
+
+        BeadaPanelProtocol.TurnIntoFramebuffer(Bytes(frame), 3, 2, framebuffer);
+
+        Assert.Equal(Bytes(expected), framebuffer);
+    }
+
+    [Fact]
+    public void Four_turns_of_a_1920_by_480_frame_are_the_frame_and_each_takes_a_few_milliseconds()
+    {
+        var frame = new byte[1920 * 480 * 2];
+        new Random(187).NextBytes(frame);
+        var a = new byte[frame.Length];
+        var b = new byte[frame.Length];
+        BeadaPanelProtocol.TurnIntoFramebuffer(frame, 1920, 480, a); // warm-up
+
+        var times = new double[4];
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        BeadaPanelProtocol.TurnIntoFramebuffer(frame, 1920, 480, a);
+        times[0] = watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        BeadaPanelProtocol.TurnIntoFramebuffer(a, 480, 1920, b);
+        times[1] = watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        BeadaPanelProtocol.TurnIntoFramebuffer(b, 1920, 480, a);
+        times[2] = watch.Elapsed.TotalMilliseconds;
+        watch.Restart();
+        BeadaPanelProtocol.TurnIntoFramebuffer(a, 480, 1920, b);
+        times[3] = watch.Elapsed.TotalMilliseconds;
+
+        Assert.Equal(frame, b);
+        TestContext.Current.TestOutputHelper?.WriteLine(
+            $"a quarter turn of 1920 x 480 RGB565: {string.Join(", ", times.Select(t => t.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)))} ms (mean {times.Average().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)} ms)");
+    }
+
+    [Fact]
+    public void The_turn_refuses_buffers_of_the_wrong_length()
+    {
+        Assert.Throws<ArgumentException>(() => BeadaPanelProtocol.TurnIntoFramebuffer(new byte[12], 3, 2, new byte[10]));
+        Assert.Throws<ArgumentException>(() => BeadaPanelProtocol.TurnIntoFramebuffer(new byte[10], 3, 2, new byte[12]));
+    }
+
+    private static byte[] Bytes(ushort[] words)
+    {
+        var bytes = new byte[words.Length * 2];
+        for (var i = 0; i < words.Length; i++)
+            (bytes[i * 2], bytes[i * 2 + 1]) = ((byte)words[i], (byte)(words[i] >> 8));
+        return bytes;
     }
 
     [Fact]
@@ -138,18 +370,6 @@ public class BeadaPanelProtocolTests
         reply[12] = 2;
         Assert.Null(BeadaPanelInfo.Parse(reply, out var error, out _));
         Assert.Equal(BeadaPanelInfoError.Type, error);
-    }
-
-    [Theory]
-    [InlineData(1)] // Model7: in the enum, not in the table (BeadaPanelModelType.cs:12)
-    [InlineData(5)]
-    [InlineData(27)]
-    [InlineData(255)]
-    public void An_unknown_model_code_is_refused_with_its_code(byte modelCode)
-    {
-        Assert.Null(BeadaPanelInfo.Parse(V.InfoReply(2, 1, modelCode, 800, 480), out var error, out var code));
-        Assert.Equal(BeadaPanelInfoError.UnknownModel, error);
-        Assert.Equal(modelCode, code);
     }
 
     [Theory]

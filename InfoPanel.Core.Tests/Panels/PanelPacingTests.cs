@@ -25,7 +25,7 @@ public sealed class PanelPacingTests
 {
     private static readonly UsbDeviceId PanelId = new(0x4E58, 0x1001, 1, 4, "1-2");
 
-    /// <summary>A small T113 (JPEG under auto) so a frame's transform and encode cost little real time.</summary>
+    /// <summary>A small panel, a T113 (JPEG under auto) unless a test says, so a frame's transform and encode cost little real time.</summary>
     private const int Width = 64;
 
     private const int Height = 16;
@@ -329,8 +329,14 @@ public sealed class PanelPacingTests
         Assert.True(Task.Delay(TimeSpan.FromMilliseconds(20), run.Clock).IsCompletedSuccessfully, "a delay through the clock wasn't complete when made");
     }
 
-    /// <summary>A platform other than the T113's (5), and not a write-through one (1, 2): no ceiling, raw under auto.</summary>
+    /// <summary>A platform other than the T113's (5): no ceiling, raw under auto (the ceilings and JPEG are the platform's, not the model's).</summary>
     private const byte Other = 4;
+
+    /// <summary>
+    /// A model code the table doesn't list: streamed at the size it reports, <see cref="Width"/> × <see cref="Height"/>, on
+    /// either path (a listed model's raw stream is its framebuffer's size).
+    /// </summary>
+    private const byte Unlisted = 27;
 
     private const byte T113 = 5;
 
@@ -356,7 +362,7 @@ public sealed class PanelPacingTests
 
         public PacedRun(int frameRate, int drainFps, int buffer, double unloadedMs, PanelEncoding encoding, byte platform = T113)
         {
-            var device = _backend.Add(new FakeUsbDevice(PanelId) { Reply = V.InfoReply(2, platform, 21, Width, Height) });
+            var device = _backend.Add(new FakeUsbDevice(PanelId) { Reply = V.InfoReply(2, platform, Unlisted, Width, Height) });
             FrameInterval = Every(drainFps);
             _panel = new BufferedPanel(_backend.Clock, buffer, FrameInterval, TimeSpan.FromMilliseconds(unloadedMs), Width * Height * 2);
             device.OnWrite = _panel.Write;
@@ -566,7 +572,7 @@ public sealed class PanelPacingTests
         public LoopRun(int frameRate, int drainFps, int buffer, double unloadedMs, int tickFps = 30, byte platform = T113)
         {
             FrameRate = frameRate;
-            var device = _backend.Add(new FakeUsbDevice(PanelId) { Reply = V.InfoReply(2, platform, 21, Width, Height) });
+            var device = _backend.Add(new FakeUsbDevice(PanelId) { Reply = V.InfoReply(2, platform, Unlisted, Width, Height) });
             FrameInterval = Every(drainFps);
             TickInterval = Every(tickFps);
             _panel = new BufferedPanel(_backend.Clock, buffer, FrameInterval, TimeSpan.FromMilliseconds(unloadedMs), Width * Height * 2);

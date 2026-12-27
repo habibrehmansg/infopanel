@@ -20,7 +20,8 @@ namespace InfoPanel.Core.Tests.Panels.BeadaPanel;
 /// → 683C → 3C 68 (the payload isn't summed). PANEL-LINK without a format: 4150 + 454E + 2D4C + 494C + 4B4E = 14884,
 /// then (1, type): EndMediaStream + 0601 = 14E85 → 4E86 → B179 → 79 B1; LegacyCommand2 + 0201 = 14A85 → 4A86 → B579
 /// → 79 B5. With a format string the string's words join the sum; those four checksums were worked the same way and
-/// cross-checked with an independent script.
+/// cross-checked with an independent script, which also gave the write-through tags for 480 × 1920 and 320 × 480 (the
+/// script reproduced the four first).
 /// </summary>
 internal static class BeadaPanelVectors
 {
@@ -61,6 +62,28 @@ internal static class BeadaPanelVectors
     public static byte[] StartMediaStream480x320 => PanelLink(5, Reported480x320, 0xC7, 0x1B);
 
     public static byte[] LegacyCommand1_480x320 => PanelLink(1, Reported480x320, 0xC7, 0x1F);
+
+    public const string WriteThrough480x1920 = "image/x-raw, format=BGR16, width=480, height=1920, framerate=0/1";
+    public const string WriteThrough320x480 = "image/x-raw, format=BGR16, width=320, height=480, framerate=0/1";
+
+    /// <summary>A BeadaPanel 8's write-through start (its 480 × 1920 framebuffer); checksum by an independent script.</summary>
+    public static byte[] StartMediaStream480x1920 => PanelLink(5, WriteThrough480x1920, 0xD7, 0xE7);
+
+    /// <summary>A BeadaPanel 3's write-through start (its 320 × 480 framebuffer); checksum by an independent script.</summary>
+    public static byte[] StartMediaStream320x480 => PanelLink(5, WriteThrough320x480, 0xE1, 0x15);
+
+    public static byte[] LegacyCommand1_320x480 => PanelLink(1, WriteThrough320x480, 0xE1, 0x19);
+
+    public const string Reported1024x600 = "video/x-raw, format=RGB16, width=1024, height=600, framerate=0/1";
+    public const string Reported1280x480 = "video/x-raw, format=RGB16, width=1280, height=480, framerate=0/1";
+
+    /// <summary>The video path's start at a reported 1024 × 600, as before write-through; checksum by an independent script.</summary>
+    public static byte[] StartMediaStream1024x600 => PanelLink(5, Reported1024x600, 0xD6, 0xDF);
+
+    public static byte[] LegacyCommand1_1024x600 => PanelLink(1, Reported1024x600, 0xD6, 0xE3);
+
+    /// <summary>The video path's start at a reported 1280 × 480; checksum by an independent script.</summary>
+    public static byte[] StartMediaStream1280x480 => PanelLink(5, Reported1280x480, 0xDA, 0xD1);
 
     /// <summary>
     /// A GetPanelInfo reply (<c>InfoPanel/BeadaPanel/BeadaPanelParser.cs:16-87</c>): the 20-byte header with type 1, then

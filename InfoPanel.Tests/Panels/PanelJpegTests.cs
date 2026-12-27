@@ -410,7 +410,7 @@ public sealed class PanelJpegManagerTests : IAsyncDisposable
 
     private static int StartTags(FakeUsbDevice device, byte[] tag) => device.Transfers.Count(t => t.Data.AsSpan().SequenceEqual(tag));
 
-    private static byte[] RawStart => BeadaPanelProtocol.PanelLink(PanelLinkType.StartMediaStream, "video/x-raw, format=RGB16, width=1920, height=480, framerate=0/1"u8);
+    private static byte[] RawStart => BeadaPanelProtocol.StartStream(BeadaPanelInfo.Parse(PanelReplies.Info(2, 5, 21, 1920, 480, Serial), out _, out _)!);
 
     [Fact]
     public async Task A_saved_auto_panel_on_a_t113_runs_jpeg_and_goes_dark_with_a_black_jpeg()

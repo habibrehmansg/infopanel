@@ -43,7 +43,7 @@ public sealed class PanelPowerTests : IAsyncDisposable
     }
 
     private static readonly byte[] RawStart =
-        BeadaPanelProtocol.PanelLink(PanelLinkType.StartMediaStream, "video/x-raw, format=RGB16, width=1920, height=480, framerate=0/1"u8);
+        BeadaPanelProtocol.StartStream(BeadaPanelInfo.Parse(V.InfoReply(2, 5, 21, 1920, 480, SerialA), out _, out _)!);
 
     /// <summary>A BeadaPanel 8 (model code 21, PanelLink 2, platform 5, 1920 × 480): JPEG when saved <c>auto</c>, else raw.</summary>
     private FakeUsbDevice Plug(byte address, string port, string serial) =>

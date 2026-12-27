@@ -1,5 +1,6 @@
 using System;
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace InfoPanel.Panels.BeadaPanel;
@@ -108,11 +109,67 @@ public static class BeadaPanelProtocol
         return (ushort)~sum;
     }
 
-    /// <summary>The stream's format string for a panel (write-through: the model's size; otherwise the reported one).</summary>
+    /// <summary>
+    /// The stream's format string for a panel (write-through: the framebuffer's size; otherwise the reported one). Under
+    /// <c>BGR16</c> the pixels are RGB565 little-endian with red in the top five bits, as 1.x sent them on every platform;
+    /// nothing documents another order on any platform.
+    /// </summary>
     public static string FormatString(BeadaPanelInfo info) =>
         info.WriteThrough
             ? FormattableString.Invariant($"image/x-raw, format=BGR16, width={info.Model.Width}, height={info.Model.Height}, framerate=0/1")
             : FormattableString.Invariant($"video/x-raw, format=RGB16, width={info.ResolutionX}, height={info.ResolutionY}, framerate=0/1");
+
+    /// <summary>
+    /// Turns a <paramref name="width"/> × <paramref name="height"/> RGB565 frame a quarter clockwise into
+    /// <paramref name="framebuffer"/> (<paramref name="height"/> × <paramref name="width"/>), as rotation 90 turns a
+    /// picture: framebuffer pixel (x′, y′) is frame pixel (y′, height − 1 − x′), so the framebuffer's first row is the
+    /// frame's left column from the bottom up and the frame's top-left pixel lands at the framebuffer's top-right.
+    /// Clockwise is a default: nothing documents which way a framebuffer sits, and a panel turned the other way shows
+    /// the picture upside down (rotation 180 puts it right); another answer is this one function.
+    /// </summary>
+    public static void TurnIntoFramebuffer(ReadOnlySpan<byte> frame, int width, int height, Span<byte> framebuffer)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
+        ArgumentOutOfRangeException.ThrowIfLessThan(height, 1);
+        var length = width * height * 2;
+        if (frame.Length != length || framebuffer.Length != length)
+            throw new ArgumentException($"A {width} x {height} RGB565 frame and its framebuffer are {length} bytes each; these are {frame.Length} and {framebuffer.Length}.");
+        var from = MemoryMarshal.Cast<byte, ushort>(frame);
+        var to = MemoryMarshal.Cast<byte, ushort>(framebuffer);
+        // Row by row of the framebuffer (height wide): its row y′ is the frame's column y′, read from the bottom up.
+        for (var y = 0; y < width; y++)
+        {
+            var row = to.Slice(y * height, height);
+            var source = (height - 1) * width + y;
+            for (var x = 0; x < height; x++, source -= width)
+                row[x] = from[source];
+        }
+    }
+
+    /// <summary>
+    /// The path a session's frames take, for the log: <c>JPEG, 1920 x 480</c>; <c>write-through, 480 x 1920 framebuffer,
+    /// turned</c>; <c>write-through, 800 x 480 framebuffer</c>; or <c>video, 480 x 320 as reported</c>. A listed model
+    /// reporting an odd size (<see cref="BeadaPanelInfo.OddSize"/>) says, raw or JPEG, that the reported size doesn't
+    /// match its table entry, so write-through is off.
+    /// </summary>
+    public static string Describe(BeadaPanelInfo info, bool jpeg)
+    {
+        var odd = info.OddSize
+            ? FormattableString.Invariant($"; the reported size doesn't match model {info.Model.Id}'s table entry ({info.Model.Width} x {info.Model.Height}), so write-through is off")
+            : "";
+        if (jpeg)
+            return FormattableString.Invariant($"JPEG, {info.Width} x {info.Height}{odd}");
+        if (info.OddSize)
+            return FormattableString.Invariant($"video, {info.Width} x {info.Height} as reported{odd}");
+        if (!info.WriteThrough)
+            return FormattableString.Invariant($"video, {info.Width} x {info.Height} as reported (model code {info.Model.Code} isn't in the table)");
+        var framebuffer = FormattableString.Invariant($"write-through, {info.FramebufferWidth} x {info.FramebufferHeight} framebuffer");
+        if (info.Turned)
+            return FormattableString.Invariant($"{framebuffer}, turned (drawn at the reported {info.Width} x {info.Height})");
+        if ((info.ResolutionX, info.ResolutionY) != (info.Width, info.Height))
+            return FormattableString.Invariant($"{framebuffer}, not turned: platform {info.Platform} keeps the framebuffer's size and orientation whatever is reported, for now (reported {info.ResolutionX} x {info.ResolutionY})");
+        return framebuffer;
+    }
 
     /// <summary>The backlight byte for a brightness of 0–100: PanelLink version 1 maps it to 25–100.</summary>
     public static byte BrightnessByte(int brightness, byte panelLinkVersion)
@@ -122,7 +179,11 @@ public static class BeadaPanelProtocol
         return panelLinkVersion == 1 ? (byte)(brightness / 100.0 * 75 + 25) : (byte)brightness;
     }
 
-    /// <summary>The message that starts the stream (PanelLink version 1: LegacyCommand1).</summary>
+    /// <summary>
+    /// The message that starts the stream (PanelLink version 1: LegacyCommand1). Write-through starts with the same type 5
+    /// tag on every platform, as 1.x started it on the i.MX6 panels (platforms 1 and 2); other platforms taking it is
+    /// the reporter's word in issue 187, not yet seen on one.
+    /// </summary>
     public static byte[] StartStream(BeadaPanelInfo info) =>
         PanelLink(info.PanelLinkVersion == 1 ? PanelLinkType.LegacyCommand1 : PanelLinkType.StartMediaStream,
             Encoding.ASCII.GetBytes(FormatString(info)));

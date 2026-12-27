@@ -178,17 +178,21 @@ public sealed class PanelManagerTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task An_unknown_model_is_logged_once_and_left_alone()
+    public async Task An_unknown_model_is_saved_off_by_its_code_at_its_reported_size()
     {
+        // Model code 1: not in the table, so driven on the video path at the size it reports (issue 187).
         var device = Plug(4, "0-1", modelCode: 1);
         var manager = Manager();
 
         await manager.RunPassAsync();
         await manager.RunPassAsync();
 
-        Assert.Empty(await manager.ListAsync());
-        Assert.Single(_events, e => e.RenderMessage().Contains("model code 1"));
-        Assert.Equal(2, device.Transfers.Length); // one query and its reply
+        var status = Assert.Single(await manager.ListAsync());
+        Assert.Equal(("off", true, "code-1", Serial, "0-1", false), (status.State, status.Connected, status.Saved.Model, status.Saved.Serial, status.Saved.Port, status.Saved.Enabled));
+        Assert.Equal((1920, 480, false), (status.Info!.Width, status.Info.Height, status.Info.WriteThrough));
+        Assert.Contains("\"model\":\"code-1\"", File.ReadAllText(StoreFile));
+        Assert.Single(_events, e => e.RenderMessage().Contains("BeadaPanel \"code-1\" found") && e.RenderMessage().Contains("saved, off"));
+        Assert.Equal(2, device.Transfers.Length); // one query and its reply: off, so nothing is started
     }
 
     [Fact]

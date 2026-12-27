@@ -27,6 +27,7 @@ public sealed class BeadaPanelSession : IDisposable
     private readonly IUsbDevice _device;
     private readonly TimeProvider _time;
     private readonly byte[]? _blackJpeg; // the stop's black frame on a JPEG stream; null on a raw one
+    private readonly byte[]? _framebuffer; // each frame turned into it before the write, on a turned raw stream; else null
     private byte _backlight;
     private bool _stopped;
     private bool _disposed;
@@ -39,6 +40,8 @@ public sealed class BeadaPanelSession : IDisposable
         _backlight = backlight;
         _blackJpeg = blackJpeg;
         JpegRefused = jpegRefused;
+        if (blackJpeg == null && info.Turned)
+            _framebuffer = new byte[FrameLength];
     }
 
     /// <summary>True when the stream is JPEG: each frame one JPEG (<see cref="WriteFrame"/>), the stop's black frame one too.</summary>
@@ -50,7 +53,11 @@ public sealed class BeadaPanelSession : IDisposable
     /// <summary>The panel's info reply read at the start.</summary>
     public BeadaPanelInfo Info { get; }
 
-    /// <summary>The stream's size in pixels (<see cref="BeadaPanelInfo.Width"/>, <see cref="BeadaPanelInfo.Height"/>).</summary>
+    /// <summary>
+    /// The size a frame is drawn at, in pixels, raw or JPEG: <see cref="BeadaPanelInfo.Width"/> ×
+    /// <see cref="BeadaPanelInfo.Height"/>; on a turned raw stream (<see cref="BeadaPanelInfo.Turned"/>) the framebuffer
+    /// written is this size turned.
+    /// </summary>
     public int Width => Info.Width;
 
     public int Height => Info.Height;
@@ -101,10 +108,12 @@ public sealed class BeadaPanelSession : IDisposable
     /// the panel doesn't take (any failure but the panel gone) is told to <paramref name="jpegRefused"/> at once, whatever
     /// the start then comes to (a failure, a cancellation), and followed by the recovery the start itself makes, PanelLinkReset,
     /// 1000 ms, SetBacklight, then by the raw start tag: the session is raw, and <see cref="BeadaPanelSession.JpegRefused"/>
-    /// says why. A recovery write that isn't taken fails the start with its reason.
+    /// says why. A recovery write that isn't taken fails the start with its reason. A session started logs one line, the
+    /// path its frames take (<see cref="BeadaPanelProtocol.Describe"/>), to <paramref name="logger"/> (the session's own
+    /// log when null).
     /// </summary>
     public static BeadaPanelStart Start(IUsbBackend backend, UsbDeviceId id, int brightness, PanelEncoding encoding, TimeProvider time, CancellationToken cancellation,
-        Action<UsbStatus>? jpegRefused = null)
+        Action<UsbStatus>? jpegRefused = null, ILogger? logger = null)
     {
         var backlightFor = brightness; // checked before anything is opened
         ArgumentOutOfRangeException.ThrowIfLessThan(backlightFor, 0, nameof(brightness));
@@ -178,6 +187,7 @@ public sealed class BeadaPanelSession : IDisposable
             }
 
             started = true;
+            (logger ?? Logger).Information("BeadaPanel {Model}: {Stream:l}", info.Model.Id, BeadaPanelProtocol.Describe(info, blackJpeg != null));
             return new BeadaPanelStart(new BeadaPanelSession(device, info, backlight, time, blackJpeg, refused), UsbStatus.Ok, "");
         }
         finally
@@ -223,7 +233,8 @@ public sealed class BeadaPanelSession : IDisposable
 
     /// <summary>
     /// Writes one frame on the stream, in one write of at most 2000 ms: on a raw stream <see cref="FrameLength"/> bytes of
-    /// RGB565 little-endian, on a JPEG one (<see cref="Jpeg"/>) one JPEG of the panel's size.
+    /// RGB565 little-endian at <see cref="Width"/> × <see cref="Height"/>, turned a quarter into the framebuffer first when
+    /// <see cref="BeadaPanelInfo.Turned"/>; on a JPEG one (<see cref="Jpeg"/>) one JPEG of the panel's size.
     /// </summary>
     public UsbStatus WriteFrame(ReadOnlySpan<byte> frame)
     {
@@ -235,6 +246,11 @@ public sealed class BeadaPanelSession : IDisposable
         }
         else if (frame.Length != FrameLength)
             throw new ArgumentException($"A frame is {FrameLength} bytes ({Width} x {Height}, RGB565); this one is {frame.Length}.", nameof(frame));
+        if (_framebuffer != null)
+        {
+            BeadaPanelProtocol.TurnIntoFramebuffer(frame, Width, Height, _framebuffer);
+            frame = _framebuffer;
+        }
         return _device.BulkWrite(BeadaPanelProtocol.PanelOut, frame, BeadaPanelProtocol.SessionTimeoutMs);
     }
 

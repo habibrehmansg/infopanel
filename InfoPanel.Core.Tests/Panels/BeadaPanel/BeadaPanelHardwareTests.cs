@@ -39,10 +39,11 @@ public class BeadaPanelHardwareTests
         Assert.Equal(UsbStatus.Ok, identity.Status);
         var info = identity.Info!;
         log.Line($"info: firmware {info.Firmware}, PanelLink {info.PanelLinkVersion}, StatusLink {info.StatusLinkVersion}, platform {info.Platform}, " +
-                 $"model {info.Model.Id} (code {info.Model.Code}, {info.Model.Width} x {info.Model.Height}), reported {info.ResolutionX} x {info.ResolutionY}, " +
+                 $"model {info.Model.Id} (code {info.Model.Code}, {(info.Model.Listed ? $"{info.Model.Width} x {info.Model.Height}" : "not in the table")}), reported {info.ResolutionX} x {info.ResolutionY}, " +
                  $"storage {info.StorageKb} KB, brightness {info.CurrentBrightness} / {info.MaxBrightness}");
         log.Line($"serial: panel '{info.Serial}', USB descriptor '{identity.UsbSerial}'");
-        log.Line($"stream: {(info.WriteThrough ? "write-through" : "reported size")}, {info.Width} x {info.Height}, format '{BeadaPanelProtocol.FormatString(info)}'");
+        // The raw stream's path: write-through with its framebuffer and whether each frame is turned into it, or video.
+        log.Line($"stream: {BeadaPanelProtocol.Describe(info, jpeg: false)}, drawn at {info.Width} x {info.Height}, format '{BeadaPanelProtocol.FormatString(info)}'");
 
         var start = BeadaPanelSession.Start(backend, id, 100, TimeProvider.System, CancellationToken.None);
         log.Line($"start: {start.Status} {start.Message}");
