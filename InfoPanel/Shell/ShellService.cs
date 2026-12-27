@@ -639,7 +639,7 @@ public sealed record EngineDetails(
     internal string Text(string? home, StringComparison comparison) => string.Join("\n",
         "```",
         "InfoPanel engine details",
-        $"Engine: {Version}, protocol {Protocol}, {PlatformName(Platform)}",
+        $"Engine: {Version}, protocol {Protocol}, {SystemName(Platform, OsVersion)}",
         $"Engine build: {Build}",
         $"Engine started: {Started}",
         $"OS version: {OsVersion}",
@@ -648,10 +648,17 @@ public sealed record EngineDetails(
         $"Data folder: {WithoutHome(DataDir, home, comparison)}",
         "```");
 
-    private static string PlatformName(string platform) => platform switch
+    /// <summary>
+    /// The system as its maker names it. Windows writes 10.0 for Windows 10 and 11 alike: 10.0.<c>N</c> is Windows 11 from
+    /// build 22000 and Windows 10 below it; any other Windows version (or <c>unknown</c>) is plain Windows. Other platforms
+    /// keep their name. Read from the strings the session holds, never the registry's product name (it says Windows 10 on 11).
+    /// </summary>
+    private static string SystemName(string platform, string osVersion) => platform switch
     {
         "macos" => "macOS",
-        "windows" => "Windows",
+        "windows" => System.Version.TryParse(osVersion, out var v) && v is { Major: 10, Minor: 0, Build: >= 0 }
+            ? v.Build >= 22000 ? "Windows 11" : "Windows 10"
+            : "Windows",
         "linux" => "Linux",
         _ => platform,
     };

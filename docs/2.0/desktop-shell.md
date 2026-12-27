@@ -47,7 +47,7 @@ Click the hexagon. The menu is built afresh from the engine's state each time it
 5. — **Show Data Folder in Finder** and **Open Logs Folder**: the engine's own folders, as the editor's buttons open
    them (`POST /api/folders/{folder}/open`). **Copy Engine Details**: what a bug report needs when the editor can't
    connect, with the labels of the editor's own details, in a fenced block: the engine's version, protocol and
-   system, its build, when it started, the OS version, the architecture, its address and its data folder (the home
+   system (Windows 10 or Windows 11 by its build: 22000 and up is Windows 11, as Windows names it), its build, when it started, the OS version, the architecture, its address and its data folder (the home
    folder as `~`, its path matched as the home folder's volume compares names: on macOS as the volume says, asked once,
    in any case when it can't be asked; in any case on Windows; with case elsewhere). Never the token, a
    link, a profile, a reading or who is signed in.

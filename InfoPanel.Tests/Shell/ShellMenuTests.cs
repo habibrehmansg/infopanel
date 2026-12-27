@@ -416,6 +416,25 @@ public sealed class EngineDetailsTests
     }
 
     [Theory]
+    [InlineData("windows", "10.0.26100", "Windows 11")]
+    [InlineData("windows", "10.0.22000", "Windows 11")]
+    [InlineData("windows", "10.0.21999", "Windows 10")]
+    [InlineData("windows", "10.0.19045", "Windows 10")]
+    [InlineData("windows", "10.0", "Windows")]
+    [InlineData("windows", "6.3.9600", "Windows")]
+    [InlineData("windows", "unknown", "Windows")]
+    [InlineData("macos", "26.1", "macOS")]
+    [InlineData("linux", "6.8.0-45-generic", "Linux")]
+    [InlineData("other", "1.2.3", "other")]
+    public void TheSystem_IsNamedAsWindowsNamesIt_TheOsVersionLineStaysAsGiven(string platform, string osVersion, string system)
+    {
+        var text = (Details("/x") with { Platform = platform, OsVersion = osVersion }).Text(null, StringComparison.Ordinal);
+
+        Assert.Contains($"\nEngine: 2.0.0-dev, protocol 2, {system}\n", text);
+        Assert.Contains($"\nOS version: {osVersion}\n", text);
+    }
+
+    [Theory]
     [InlineData("/Users/ann", "/Users/ann", "~")]
     [InlineData("/Users/ann/x", "/Users/ann/", "~/x")]
     [InlineData("/Users/annabel/x", "/Users/ann", "/Users/annabel/x")]
