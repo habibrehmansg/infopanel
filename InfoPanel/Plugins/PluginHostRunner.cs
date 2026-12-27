@@ -106,9 +106,6 @@ internal sealed class PluginHostRunner : IAsyncDisposable
 
     public PluginPackage Package => _package;
 
-    /// <summary>Its place in the order the packages were found (<see cref="PluginPackages.Find"/>): the earlier keeps a plugin id two provide.</summary>
-    internal int Order { get; init; }
-
     /// <summary>
     /// The manager's one-id-one-package rule, asked when the host lists its plugins' ids: null to take them, else why the
     /// package can't (another package earlier in the list provides one). Null: no rule (a runner on its own).

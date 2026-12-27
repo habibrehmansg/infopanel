@@ -6,8 +6,15 @@ public sealed class ManualTime(DateTimeOffset start) : TimeProvider
     private readonly Lock _lock = new();
     private readonly List<ManualTimer> _timers = [];
     private long _ticks;
+    private long _wallBack;
 
-    public override DateTimeOffset GetUtcNow() => start.AddTicks(Interlocked.Read(ref _ticks));
+    public override DateTimeOffset GetUtcNow() => start.AddTicks(Interlocked.Read(ref _ticks) - Interlocked.Read(ref _wallBack));
+
+    /// <summary>
+    /// The computer's clock set back by <paramref name="by"/>: <see cref="GetUtcNow"/> moves, the timestamps and the
+    /// timers (elapsed time) don't.
+    /// </summary>
+    public void SetWallClockBack(TimeSpan by) => Interlocked.Add(ref _wallBack, by.Ticks);
 
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 
@@ -15,8 +22,13 @@ public sealed class ManualTime(DateTimeOffset start) : TimeProvider
 
     public override long GetTimestamp() => Interlocked.Read(ref _ticks);
 
+    /// <summary>How many timers have been created on it, armed or not, disposed or not.</summary>
+    public int TimersCreated => Volatile.Read(ref _created);
+    private int _created;
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
+        Interlocked.Increment(ref _created);
         var timer = new ManualTimer(this, callback, state);
         timer.Change(dueTime, period);
         return timer;

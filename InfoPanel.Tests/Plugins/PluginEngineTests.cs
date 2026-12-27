@@ -11,6 +11,7 @@ using InfoPanel.Scenes;
 using InfoPanel.Sensors;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using StreamJsonRpc;
 using Xunit;
@@ -563,6 +564,102 @@ public sealed class PluginEngineTests : IDisposable
         Assert.Null(settings);
         Assert.InRange(since.Elapsed, TimeSpan.FromSeconds(9.5), TimeSpan.FromSeconds(15));
         Assert.Equal(PluginHostState.Running, runner.State);
+    }
+
+    // ---- the watch over the data folder's plugins/ ----
+
+    [Fact]
+    public async Task The_test_plugin_copied_into_the_data_folder_while_the_engine_runs_is_listed_and_live_and_deleted_is_unlisted_and_unavailable()
+    {
+        using var factory = new EngineFactory();
+        var none = Path.Combine(_root, "no-bundled");
+        Directory.CreateDirectory(none);
+        // Plugins on with no bundled package, the watch's interval shortened (the engine's is 2 s).
+        var interval = TimeSpan.FromMilliseconds(250);
+        PluginOptions? watching = null;
+        using var engine = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("Engine:NoPlugins", "false");
+            builder.UseSetting("Engine:BundledPlugins", none);
+            builder.ConfigureTestServices(services =>
+            {
+                var registered = services.Single(s => s.ServiceType == typeof(PluginOptions));
+                var options = (PluginOptions)registered.ImplementationInstance!;
+                Assert.Equal(TimeSpan.FromSeconds(2), options.WatchInterval);
+                services.Remove(registered);
+                watching = options with { WatchInterval = interval };
+                services.AddSingleton(watching);
+            });
+        });
+        using var client = Client(engine);
+        var manager = engine.Services.GetRequiredService<PluginHostManager>();
+        // Start-up's discovery done (the engine queues it once it listens; a start that already ran does nothing): what
+        // is found below is the watch's.
+        await manager.StartAllAsync().WaitAsync(Limit, Ct);
+        Assert.Empty(await Packages(client).WaitAsync(Limit, Ct));
+
+        // Copied in while it runs: listed, its sensors live, with no restart (a host's start has the start-up patience).
+        var package = PluginFixtures.CopyFixture(Path.Combine(factory.DataDir, "plugins"));
+        await By(async () => (await Packages(client)).Any(p => p.GetProperty("folder").GetString() == PluginFixtures.FixtureFolder
+            && p.GetProperty("state").GetString() == "running"), "the package copied in is listed, running", Limit);
+        await By(async () => await StatusOf(client, Counter) == "live", "its counter reads live", Limit);
+
+        // Deleted: unlisted, its sensors unavailable, its host gone, within the looks that agree on it and its host's
+        // stop (asked, then killed), with room for scheduling.
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows: a running host's DLL can't be deleted.");
+        var timeouts = watching!.Host.Timeouts;
+        var removal = 3 * interval + timeouts.Stop + timeouts.KillWait + TimeSpan.FromSeconds(10);
+        using var host = HostProcess.Of(Assert.Single(manager.Runners).ProcessId!.Value);
+        Directory.Delete(package, recursive: true);
+        await By(async () => (await Packages(client)).Length == 0, "the package deleted is unlisted", removal);
+        // Unavailable in the plugins' source (a test engine's mock simulates a key no source has), so no reading answered.
+        Assert.Equal(SensorStatus.Unavailable, engine.Services.GetRequiredService<PluginSensorSource>().GetStatus(SensorKey.Plugin("/test-fixture/readings/counter")));
+        Assert.Null(await StatusOf(client, Counter).WaitAsync(removal, Ct));
+        Assert.True(await Ended(host), "the deleted package's host ends");
+    }
+
+    /// <summary>
+    /// Waits until <paramref name="condition"/> holds, by a hard deadline <paramref name="within"/> from now: each try is
+    /// cut off at the time left, and one that ends past the deadline fails, whatever it found.
+    /// </summary>
+    private static async Task By(Func<Task<bool>> condition, string what, TimeSpan within)
+    {
+        var since = Stopwatch.StartNew();
+        while (true)
+        {
+            var left = within - since.Elapsed;
+            if (left <= TimeSpan.Zero)
+                Assert.Fail($"timed out after {within} waiting until {what}");
+            bool holds;
+            try
+            {
+                holds = await condition().WaitAsync(left, Ct);
+            }
+            catch (TimeoutException)
+            {
+                Assert.Fail($"timed out after {within} waiting until {what}");
+                throw;
+            }
+            if (since.Elapsed > within)
+                Assert.Fail($"timed out after {within} waiting until {what}");
+            if (holds)
+                return;
+            await Task.Delay(50, Ct);
+        }
+    }
+
+    private static async Task<JsonElement[]> Packages(HttpClient client)
+    {
+        var list = await client.GetFromJsonAsync<JsonElement>("/api/plugins", Ct);
+        return [.. list.GetProperty("packages").EnumerateArray()];
+    }
+
+    private static async Task<string?> StatusOf(HttpClient client, string key)
+    {
+        var values = (await client.GetFromJsonAsync<JsonElement[]>("/api/sensors/values", Ct))!;
+        return values.FirstOrDefault(v => v.GetProperty("key").GetString() == key) is { ValueKind: JsonValueKind.Object } value
+            ? value.GetProperty("status").GetString()
+            : null;
     }
 
     private static WebApplicationFactory<Program> WithPlugins(EngineFactory factory, string package) =>

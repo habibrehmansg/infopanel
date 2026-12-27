@@ -1335,11 +1335,11 @@ export interface SensorSourceReason {
   message: string;
 }
 
-/** GET /api/plugins: whether the engine hosts plugins and every plugin package it found when it started (docs/api.md#plugins). */
+/** GET /api/plugins: whether the engine hosts plugins and every plugin package it has found: at start, and in its data folder's `plugins/` while it runs (docs/api.md#plugins). */
 export interface PluginList {
   /** Whether the engine hosts plugins: false when it was started without them (`--no-plugins`), and then `packages` is empty. */
   enabled: boolean;
-  /** The packages the engine found when it started: the bundled ones (beside the engine), then those in its data folder's `plugins/`, each in folder-name order ignoring case. */
+  /** The packages the engine has found: the bundled ones (beside the engine), then those in its data folder's `plugins/`, each in folder-name order ignoring case. The engine watches its data folder's `plugins/` while it runs, so a package added there or removed is listed or unlisted once two looks in a row agree, usually within a few seconds (looks are at least 2 seconds apart; a folder slow to list, or a removed package slow to stop, delays them). */
   packages: PluginPackage[];
 }
 

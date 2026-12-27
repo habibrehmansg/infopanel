@@ -28,7 +28,7 @@ Each plugin package (a folder `InfoPanel.{Name}` with its DLL) runs in a host pr
 | **InfoPanel.Plugins.Ipc** | IPC contract: `IPluginHostService` (host-side methods), `IPluginClientCallback` (app-side notifications), and all DTO types for serialization |
 | **InfoPanel.Plugins.Host** | A library that hosts one plugin assembly, run by the engine executable as its plugin host mode (`InfoPanel --plugin-host`, `PluginHostEntry`). Connects to the engine's named pipe, loads the plugin via `PluginLoader`, and runs the update loop |
 | **InfoPanel.Plugins.Loader** | `PluginLoader` (discovers and instantiates plugins), `PluginLoadContext` (assembly isolation), `PluginWrapper` (lifecycle management), `PluginDescriptor` (metadata), `PluginInfo` (INI parser) |
-| **InfoPanel** (`Plugins/`) | The engine's side: `PluginPackages` (finds the packages), `PluginHostManager` (one `PluginHostRunner` per package, started and stopped together), `PluginHostRunner` (starts a host, restarts it, stops it), `PluginHostConnection` (the pipe and the JSON-RPC connection), `PluginSensorSource` (the `plugins` sensor source, under 1.x's keys) |
+| **InfoPanel** (`Plugins/`) | The engine's side: `PluginPackages` (finds the packages), `PluginHostManager` (one `PluginHostRunner` per package, started and stopped together, and the watch over the data folder's `plugins/`, `PluginWatch`: a package added there is found and started, one removed stopped and unlisted), `PluginHostRunner` (starts a host, restarts it, stops it), `PluginHostConnection` (the pipe and the JSON-RPC connection), `PluginSensorSource` (the `plugins` sensor source, under 1.x's keys) |
 
 ## Assembly Isolation
 

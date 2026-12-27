@@ -40,9 +40,10 @@ public static class PluginEndpoints
                 return invalid;
             var on = SpecJson.Read<PluginSwitchRequest>(body!.Value).On;
 
-            return await manager.SetOnAsync(folder, on) switch
+            var (outcome, runner) = await manager.SetOnRunnerAsync(folder, on);
+            return outcome switch
             {
-                PluginSwitch.Done => Json(PackageOf(manager, source, manager.Find(folder)!)),
+                PluginSwitch.Done => Json(PackageOf(manager, source, runner!)),
                 PluginSwitch.NotFound => NoPackage(folder),
                 PluginSwitch.Unsupported => Conflict($"The plugin {folder} doesn't run on this operating system."),
                 PluginSwitch.StateUnavailable => Conflict("The engine couldn't read its plugin state file when it started, so it turns no plugin on or off this run; see its log."),
@@ -52,13 +53,16 @@ public static class PluginEndpoints
         }).WithOwnBodyLimit().RequireScope(ApiScope.Session);
 
         plugins.MapPost("/{folder}/reload", async (string folder, PluginHostManager manager, PluginSensorSource source) =>
-            await manager.ReloadAsync(folder) switch
+        {
+            var (outcome, runner) = await manager.ReloadRunnerAsync(folder);
+            return outcome switch
             {
-                PluginSwitch.Done => Json(PackageOf(manager, source, manager.Find(folder)!), StatusCodes.Status202Accepted),
+                PluginSwitch.Done => Json(PackageOf(manager, source, runner!), StatusCodes.Status202Accepted),
                 PluginSwitch.NotFound => NoPackage(folder),
                 PluginSwitch.Unsupported => Conflict($"The plugin {folder} doesn't run on this operating system."),
                 _ => Conflict($"The plugin {folder} is turned off."),
-            }).RequireScope(ApiScope.Session);
+            };
+        }).RequireScope(ApiScope.Session);
 
         plugins.MapPost("/{folder}/open", (string folder, PluginHostManager manager, IFolderOpener opener, ILoggerFactory loggers) =>
         {

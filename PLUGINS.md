@@ -37,7 +37,7 @@ This guide is for InfoPanel 2.0, whose engine runs on Windows, macOS and Linux. 
 
 - **What the engine reads:** sensors, texts and tables, under 1.x's keys (`plugin:/{plugin id}/{container id}/{entry id}`), and [pictures](#pluginimage) (`PluginImage`, 2.0 only). It doesn't show drawn [images](#image-providers) yet, and on macOS and Linux a plugin type that provides them doesn't start at all (its image channel needs Windows' shared memory). Types marked `[SupportedOSPlatform]` for other operating systems are skipped; a package can say where it runs with `Platforms=` in its [PluginInfo.ini](#3-create-plugininfoini).
 - **Actions and settings:** InfoPanel's Plugins page lists a plugin's [actions](#plugin-actions) as buttons and its [settings](#plugin-configuration) by type, through the engine's API.
-- **Where plugins go:** a package is a folder `InfoPanel.{Name}` holding `InfoPanel.{Name}.dll`. The engine reads its bundled plugins from `plugins/` beside itself and the user's from `plugins/` in its data folder (`%LOCALAPPDATA%\InfoPanel\v2\plugins\` on Windows, `~/Library/Application Support/InfoPanel/v2/plugins/` on macOS), when it starts: copy the folder there and start the engine again.
+- **Where plugins go:** a package is a folder `InfoPanel.{Name}` holding `InfoPanel.{Name}.dll`. The engine reads its bundled plugins from `plugins/` beside itself and the user's from `plugins/` in its data folder (`%LOCALAPPDATA%\InfoPanel\v2\plugins\` on Windows, `~/Library/Application Support/InfoPanel/v2/plugins/` on macOS) when it starts, and the data folder's again while it runs, looks at least 2 seconds apart: copy the folder there and the engine starts it once two looks in a row see it unchanged, usually within a few seconds (a folder slow to list, or a removed plugin slow to stop, delays it), no restart. Delete it and the engine stops and unlists it (on Windows, turn it off first: a running plugin's DLL can't be deleted). A changed DLL runs once you reload the plugin.
 - **Settings:** stored in the data folder, `plugin-settings/{package}/{plugin id}.json`, and applied when the plugin starts. 2.0 never writes to 1.x's folders.
 - **Logs:** `logs/plugins/{package}-{yyyyMMdd}.log` in the data folder, with your plugin's own lines ([Logging](#logging)).
 - **The host:** the engine's own executable, started as `InfoPanel --plugin-host` ([PLUGIN-ARCHITECTURE.md](PLUGIN-ARCHITECTURE.md)).
@@ -514,7 +514,7 @@ Config values are automatically persisted by the host process. When a user chang
 
 ## Plugin Lifecycle
 
-1. **Discovery**: when it starts, the engine looks for package folders `InfoPanel.{Name}/InfoPanel.{Name}.dll`
+1. **Discovery**: when it starts, and in the data folder while it runs (looks at least 2 seconds apart), the engine looks for package folders `InfoPanel.{Name}/InfoPanel.{Name}.dll`
 2. **Host Launch**: a host process is started for each package, connected via named pipe
 3. **Loading**: The plugin assembly is loaded in an isolated `AssemblyLoadContext`
 4. **Initialization**: `Initialize()` is called once
@@ -635,7 +635,7 @@ public class ProcessInfoPlugin : BasePlugin
 ## Building and Deployment
 
 1. Build your plugin project in Release mode
-2. Copy the output folder (DLL, dependencies, and `PluginInfo.ini`) to `plugins/InfoPanel.YourPluginName/` in the engine's data folder ([above](#infopanel-1x-and-20)), and start the engine again
+2. Copy the output folder (DLL, dependencies, and `PluginInfo.ini`) to `plugins/InfoPanel.YourPluginName/` in the engine's data folder ([above](#infopanel-1x-and-20)); the engine starts it, usually within a few seconds
 3. The folder must follow the convention: `InfoPanel.YourPluginName/InfoPanel.YourPluginName.dll` (1.x: `YourPluginName/YourPluginName.dll` under `%ProgramData%\InfoPanel\plugins\`)
 
 ### Listing in the Plugin Browser
@@ -654,7 +654,7 @@ YourPluginName.zip
     └── PluginInfo.ini
 ```
 
-In 2.0, users extract the ZIP into the data folder's `plugins/` and start the engine again. In 1.x, users can install by:
+In 2.0, users extract the ZIP into the data folder's `plugins/`, and the engine starts the plugin, usually within a few seconds. In 1.x, users can install by:
 - Extracting the ZIP to `%ProgramData%\InfoPanel\plugins\`
 - Or using the "Add Plugin from ZIP" option in InfoPanel's Plugins page
 
