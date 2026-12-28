@@ -390,7 +390,7 @@ namespace InfoPanel
             Exit += App_Exit;
 
             await StartPanels();
-            Services.GlobalHotkeyService.Instance.Start();
+            StartServices();
 
             _ = Task.Run(() => GetService<AccountViewModel>()?.TryRestoreSessionAsync());
 
@@ -599,7 +599,7 @@ namespace InfoPanel
 
         public static async Task CleanShutDown()
         {
-            Services.GlobalHotkeyService.Instance.Stop();
+            StopServices();
             DisplayWindowManager.Instance.CloseAll();
             await StopPanels();
             await LibreMonitor.Instance.StopAsync();
@@ -610,6 +610,18 @@ namespace InfoPanel
             {
                 Application.Current.Shutdown();
             });
+        }
+
+        private static void StartServices()
+        {
+            GlobalHotkeyService.Instance.Start();
+            ProfileRotationService.Instance.Start();
+        }
+
+        private static void StopServices()
+        {
+            GlobalHotkeyService.Instance.Stop();
+            ProfileRotationService.Instance.Stop();
         }
 
         public void ShowDesign(Profile profile)
