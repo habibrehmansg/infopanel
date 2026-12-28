@@ -23,22 +23,22 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: none stated in the package (authors: Tyler Brinks)
 - **Project**: https://github.com/TylerBrinks/ExCSS
 
-### HarfBuzzSharp 14.4.0
+### HarfBuzzSharp 14.4.0.202
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### HarfBuzzSharp.NativeAssets.Linux 14.4.0 (native libraries for Linux)
+### HarfBuzzSharp.NativeAssets.Linux 14.4.0.202 (native libraries for Linux)
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### HarfBuzzSharp.NativeAssets.macOS 14.4.0 (native libraries for macOS)
+### HarfBuzzSharp.NativeAssets.macOS 14.4.0.202 (native libraries for macOS)
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### HarfBuzzSharp.NativeAssets.Win32 14.4.0 (native libraries for Windows)
+### HarfBuzzSharp.NativeAssets.Win32 14.4.0.202 (native libraries for Windows)
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
@@ -249,12 +249,12 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: none stated in the package (authors: Ricardo Amores Hernández)
 - **Project**: https://github.com/rickyah/ini-parser
 
-### MessagePack 2.5.198
+### MessagePack 2.5.307
 - **Licence**: MIT
 - **Copyright**: © Yoshifumi Kawai and contributors. All rights reserved.
 - **Project**: https://github.com/MessagePack-CSharp/MessagePack-CSharp
 
-### MessagePack.Annotations 2.5.198
+### MessagePack.Annotations 2.5.307
 - **Licence**: MIT
 - **Copyright**: © Yoshifumi Kawai and contributors. All rights reserved.
 - **Project**: https://github.com/MessagePack-CSharp/MessagePack-CSharp
@@ -264,12 +264,12 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://dot.net/
 
-### Microsoft.NET.StringTools 18.0.2
+### Microsoft.NET.StringTools 17.6.3
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/dotnet/msbuild
 
-### Microsoft.VisualStudio.Threading.Only 17.14.15
+### Microsoft.VisualStudio.Threading.Only 18.7.23
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://microsoft.github.io/vs-threading/
@@ -279,7 +279,7 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/Microsoft/vs-validation
 
-### Nerdbank.MessagePack 1.0.2
+### Nerdbank.MessagePack 1.3.88
 - **Licence**: MIT
 - **Copyright**: © Andrew Arnott. All rights reserved.
 - **Project**: https://aarnott.github.io/Nerdbank.MessagePack/
@@ -289,12 +289,12 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: © Andrew Arnott. All rights reserved.
 - **Project**: https://github.com/AArnott/Nerdbank.Streams
 
-### Newtonsoft.Json 13.0.3
+### Newtonsoft.Json 13.0.4
 - **Licence**: MIT
 - **Copyright**: Copyright © James Newton-King 2008
 - **Project**: https://www.newtonsoft.com/json
 
-### PolyType 1.0.0
+### PolyType 1.4.1
 - **Licence**: MIT
 - **Copyright**: 2024 (authors: Eirik Tsarpalis)
 - **Project**: https://eiriktsarpalis.github.io/PolyType/
@@ -384,7 +384,7 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: none stated in the package (authors: Sentry Team and Contributors)
 - **Project**: https://sentry.io/
 
-### Serilog 4.3.1
+### Serilog 4.4.2
 - **Licence**: Apache-2.0
 - **Copyright**: Copyright © Serilog Contributors
 - **Project**: https://serilog.net/
@@ -414,10 +414,10 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: none stated in the package (authors: Serilog Contributors)
 - **Project**: https://github.com/serilog/serilog-settings-configuration
 
-### Serilog.Sinks.Console 6.1.1
+### Serilog.Sinks.Console 6.1.2
 - **Licence**: Apache-2.0
 - **Copyright**: none stated in the package (authors: Serilog Contributors)
-- **Project**: https://github.com/serilog/serilog-sinks-console
+- **Project**: https://github.com/serilog/serilog/tree/main/src/Serilog.Sinks.Console
 
 ### Serilog.Sinks.Debug 3.0.0
 - **Licence**: Apache-2.0
@@ -434,32 +434,32 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: Copyright © Wiesław Šoltés 2026
 - **Project**: https://github.com/wieslawsoltes/Svg.Skia
 
-### SkiaSharp 4.155.0
+### SkiaSharp 4.157.2
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### SkiaSharp.HarfBuzz 4.155.0
+### SkiaSharp.HarfBuzz 4.157.2
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### SkiaSharp.NativeAssets.Linux 4.155.0 (native libraries for Linux)
+### SkiaSharp.NativeAssets.Linux 4.157.2 (native libraries for Linux)
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### SkiaSharp.NativeAssets.macOS 4.155.0 (native libraries for macOS)
+### SkiaSharp.NativeAssets.macOS 4.157.2 (native libraries for macOS)
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### SkiaSharp.NativeAssets.Win32 4.155.0 (native libraries for Windows)
+### SkiaSharp.NativeAssets.Win32 4.157.2 (native libraries for Windows)
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://github.com/mono/SkiaSharp
 
-### StreamJsonRpc 2.24.84
+### StreamJsonRpc 2.26.150
 - **Licence**: MIT
 - **Copyright**: © Microsoft Corporation. All rights reserved.
 - **Project**: https://microsoft.github.io/vs-streamjsonrpc/
@@ -525,7 +525,7 @@ The engine executable and what it loads beside it: `InfoPanel.Core`, the plugin 
 - **Copyright**: Tom Deseyn
 - **Project**: https://tmds.github.io/Tmds.DBus
 
-### Topten.RichTextKit 0.6.170
+### Topten.RichTextKit 0.6.175
 - **Licence**: Apache-2.0
 - **Copyright**: none stated in the package (authors: Topten Software)
 - **Project**: https://github.com/toptensoftware/richtextkit

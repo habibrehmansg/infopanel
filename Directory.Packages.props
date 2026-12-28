@@ -8,11 +8,11 @@
   <ItemGroup>
     <PackageVersion Include="AsyncKeyedLock" Version="8.0.2" />
     <PackageVersion Include="ini-parser-netstandard" Version="2.5.3" />
-    <PackageVersion Include="Serilog" Version="4.3.1" />
-    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
+    <PackageVersion Include="Serilog" Version="4.4.2" />
+    <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.2" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
-    <PackageVersion Include="SkiaSharp" Version="4.155.0" />
-    <PackageVersion Include="StreamJsonRpc" Version="2.24.84" />
+    <PackageVersion Include="SkiaSharp" Version="4.157.2" />
+    <PackageVersion Include="StreamJsonRpc" Version="2.26.150" />
     <PackageVersion Include="System.CommandLine" Version="2.0.6" />
     <PackageVersion Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
   </ItemGroup>
@@ -22,19 +22,19 @@
   <ItemGroup>
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageVersion Include="Microsoft.Extensions.Caching.Memory" Version="10.0.6" />
-    <!-- Linux's Skia native, at SkiaSharp's own version: SkiaSharp loads only a native of its major.minor (155), and
+    <!-- Linux's Skia native, at SkiaSharp's own version: SkiaSharp loads only a native of its major.minor (157), and
          Topten.RichTextKit alone would pull an older one, which can't load. Move it with SkiaSharp. -->
-    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.155.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.157.2" />
     <!-- HarfBuzz's Skia glue at SkiaSharp's own version, and Linux's HarfBuzz native at the HarfBuzzSharp it brings
          (Topten.RichTextKit alone would pull older ones). Move them with SkiaSharp. -->
-    <PackageVersion Include="SkiaSharp.HarfBuzz" Version="4.155.0" />
-    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="14.4.0" />
+    <PackageVersion Include="SkiaSharp.HarfBuzz" Version="4.157.2" />
+    <PackageVersion Include="HarfBuzzSharp.NativeAssets.Linux" Version="14.4.0.202" />
     <PackageVersion Include="Svg.Skia" Version="5.2.3" />
     <PackageVersion Include="System.Diagnostics.PerformanceCounter" Version="10.0.6" />
     <PackageVersion Include="System.IO.Hashing" Version="10.0.14" />
     <!-- The Now Playing source's Linux reader (LinuxNowPlayingReader) talks to the session bus (MPRIS) through it. -->
     <PackageVersion Include="Tmds.DBus.Protocol" Version="0.95.2" />
-    <PackageVersion Include="Topten.RichTextKit" Version="0.6.170" />
+    <PackageVersion Include="Topten.RichTextKit" Version="0.6.175" />
   </ItemGroup>
 
   <!-- InfoPanel (engine host). Sentry (sentry-dotnet): crash reports from release builds that name a crash-report
@@ -66,10 +66,10 @@
 
   <!-- Test projects -->
   <ItemGroup>
-    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.14" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
-    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
   </ItemGroup>
 
 </Project>

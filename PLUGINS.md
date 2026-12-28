@@ -359,7 +359,7 @@ public override Task UpdateAsync(CancellationToken cancellationToken)
 
 ### SkiaSharp 4
 
-The 2.0 engine provides SkiaSharp **4.155.0** to its plugins. The plugin host always loads the engine's SkiaSharp (a copy in your plugin's folder is ignored), so `IPluginImageWriter.Bitmap` is the same `SKBitmap` type on both sides. A plugin that draws must be rebuilt against SkiaSharp 4.155.0:
+The 2.0 engine provides SkiaSharp **4.157.2** to its plugins. The plugin host always loads the engine's SkiaSharp (a copy in your plugin's folder is ignored), so `IPluginImageWriter.Bitmap` is the same `SKBitmap` type on both sides. A plugin that draws must be rebuilt against SkiaSharp 4.157.2:
 
 - A plugin compiled against SkiaSharp 3 still loads, but a call to an API that SkiaSharp 4 removed or made private fails when that code runs, with `MissingMethodException` or `MethodAccessException`. For example, an `SKBitmap` subclass that sets `IgnorePublicDispose` (protected in 3.x, private in 4.x) throws `MethodAccessException`.
 - `SKPaint`'s text members (`TextSize`, `Typeface`, `DrawText` with only a paint) are obsolete: draw text with an `SKFont` that names its typeface, as in the example above (a new `SKFont`'s default typeface is empty in SkiaSharp 4).
